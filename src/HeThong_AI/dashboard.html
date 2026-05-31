@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ARTEMIS - HỆ THỐNG GIÁM SÁT PHÂN LOẠI HÀNG HÓA</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  </head>
+  <body class="bg-slate-900 text-white font-sans antialiased">
+    <div class="container mx-auto p-6">
+      <header class="text-center mb-8 border-b border-slate-700 pb-4">
+        <h1 class="text-3xl font-black text-emerald-400 tracking-wider">
+          Hệ Thống Phân Loại Hàng Hóa Bằng Mã QR
+        </h1>
+        <div
+          id="mqtt-status"
+          class="mt-3 inline-block px-3 py-1 text-xs rounded-full bg-amber-500/20 text-amber-400 font-bold"
+        >
+          Đang kết nối tới Broker...
+        </div>
+      </header>
+      <div
+        class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl mb-8"
+      >
+        <h2
+          class="text-xl font-bold text-slate-300 mb-4 border-b border-slate-700 pb-2"
+        >
+          Camera giám sát
+        </h2>
+        <div
+          class="flex justify-center bg-black rounded-xl overflow-hidden border border-slate-600 relative h-[480px]"
+        >
+          <img
+            src="http://127.0.0.1:5000/video"
+            alt="Đang kết nối luồng Camera..."
+            class="object-contain w-full h-full"
+          />
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        <div
+          class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl text-center"
+        >
+          <h3 class="text-slate-400 font-bold uppercase text-xs tracking-wider">
+            Hàng Hóa Loại A
+          </h3>
+          <p id="count-A" class="text-5xl font-black text-blue-400 mt-2">0</p>
+        </div>
+        <div
+          class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl text-center"
+        >
+          <h3 class="text-slate-400 font-bold uppercase text-xs tracking-wider">
+            Hàng Hóa Loại B
+          </h3>
+          <p id="count-B" class="text-5xl font-black text-purple-400 mt-2">0</p>
+        </div>
+        <div
+          class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl text-center"
+        >
+          <h3 class="text-slate-400 font-bold uppercase text-xs tracking-wider">
+            Hàng Hóa Loại C
+          </h3>
+          <p id="count-C" class="text-5xl font-black text-amber-400 mt-2">0</p>
+        </div>
+      </div>
+
+      <div
+        class="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl"
+      >
+        <h2
+          class="text-xl font-bold text-slate-300 mb-4 border-b border-slate-700 pb-2"
+        >
+          Trạng thái linh kiện
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-center">
+          <div
+            class="p-4 bg-slate-900/50 rounded-xl border border-slate-700/50"
+          >
+            <span class="text-slate-500 font-semibold block text-sm"
+              >Băng tải</span
+            >
+            <span
+              id="status-bt"
+              class="text-xl font-black block mt-2 text-slate-300"
+              >Đang tải...</span
+            >
+          </div>
+          <div
+            class="p-4 bg-slate-900/50 rounded-xl border border-slate-700/50"
+          >
+            <span class="text-slate-500 font-semibold block text-sm"
+              >Cánh tay robot</span
+            >
+            <span
+              id="status-ct"
+              class="text-xl font-black block mt-2 text-slate-300"
+              >Đang tải...</span
+            >
+          </div>
+          <div
+            class="p-4 bg-slate-900/50 rounded-xl border border-slate-700/50"
+          >
+            <span class="text-slate-500 font-semibold block text-sm"
+              >Cảm biến hồng ngoại E18-D80NK</span
+            >
+            <span
+              id="status-cb"
+              class="text-xl font-black block mt-2 text-slate-300"
+              >Đang tải...</span
+            >
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Kết nối tới EMQX Broker qua cổng WebSockets (8084 là cổng bảo mật wss)
+      const client = mqtt.connect("ws://10.220.54.61:9001");
+      const topic = "vku/levanluc/hethong_phanloai_2026/dash";
+
+      client.on("connect", () => {
+        const statusDiv = document.getElementById("mqtt-status");
+        statusDiv.innerHTML = "Hệ thống đã kết nối tới Broker";
+        statusDiv.className =
+          "mt-3 inline-block px-3 py-1 text-xs rounded-full bg-emerald-500/20 text-emerald-400 font-bold";
+
+        // Đăng ký nhận dữ liệu từ topic của ESP32
+        client.subscribe(topic);
+      });
+
+      client.on("message", (topic, message) => {
+        try {
+          // Giải mã chuỗi JSON gửi từ ESP32
+          const data = JSON.parse(message.toString());
+
+          // Cập nhật số lượng lên màn hình
+          document.getElementById("count-A").innerText = data.A;
+          document.getElementById("count-B").innerText = data.B;
+          document.getElementById("count-C").innerText = data.C;
+
+          // Cập nhật trạng thái linh kiện
+          document.getElementById("status-bt").innerText = data.bt;
+          document.getElementById("status-ct").innerText = data.ct;
+          document.getElementById("status-cb").innerText = data.cb;
+
+          // Tạo hiệu ứng màu sắc động cho Băng tải
+          const btEl = document.getElementById("status-bt");
+          if (data.bt.includes("CHẠY")) {
+            btEl.style.color = "#34d399";
+          } else {
+            btEl.style.color = "#f87171";
+          }
+
+          // Tạo hiệu ứng màu sắc cho Cánh tay
+          const ctEl = document.getElementById("status-ct");
+          if (data.ct.includes("GẮP")) {
+            ctEl.style.color = "#60a5fa";
+          } else {
+            ctEl.style.color = "#94a3b8";
+          }
+        } catch (e) {
+          console.log("Lỗi giải mã dữ liệu rác:", e);
+        }
+      });
+
+      client.on("close", () => {
+        const statusDiv = document.getElementById("mqtt-status");
+        statusDiv.innerHTML = "Mất kết nối tới Broker";
+        statusDiv.className =
+          "mt-3 inline-block px-3 py-1 text-xs rounded-full bg-red-500/20 text-red-400 font-bold";
+      });
+    </script>
+  </body>
+</html>
