@@ -21,12 +21,9 @@ def ket_noi_mqtt():
 
 
 def gui_lenh_dieu_khien(loai_hang):
-    """
-    Hàm này được gọi khi phát hiện ra mã QR.
-    loai_hang truyền vào phải là: 'QR_A', 'QR_B', 'QR_C'
-    """
     try:
         client.publish(MQTT_TOPIC, loai_hang)
-        # ĐÃ XÓA LOG BÁO GỬI LỆNH TẠI ĐÂY
+        # THÊM LẠI LOG NÀY ĐỂ YÊN TÂM LỆNH ĐÃ BAY ĐI
+        print(f">>> ĐÃ GỬI LỆNH XUỐNG ESP32: {loai_hang}")
     except Exception as e:
         print(f"[LỖI SEND] Mạng chập chờn, không thể gửi dữ liệu MQTT: {e}")

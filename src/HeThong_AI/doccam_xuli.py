@@ -94,7 +94,9 @@ class LuongCamera:
 
                 if la_nhan_hop_le and du_do_tin_cay and not self.dang_khoa:
                     if la_loai_moi or het_thoi_gian_cho:
-                        # ĐÃ XÓA LOG BÁO PHÁT HIỆN TẠI ĐÂY
+                        # THÊM LOG BÁO PHÁT HIỆN Ở ĐÂY
+                        print(f"\n[AI] PHÁT HIỆN => {nhan_chuan} (Khóa chống spam!)")
+
                         gui_lenh_dieu_khien(nhan_chuan)
                         self.loai_da_gui = nhan_chuan
                         self.thoi_gian_gui_cuoi = thoi_gian_hien_tai
@@ -103,7 +105,10 @@ class LuongCamera:
             else:
                 self.khung_khong_phat_hien += 1
                 if self.khung_khong_phat_hien >= 90:
-                    # ĐÃ XÓA LOG BÁO HÀNG ĐÃ QUA TẠI ĐÂY
+                    if self.dang_khoa:
+                        # THÊM LOG BÁO MỞ KHÓA Ở ĐÂY
+                        print("[AI] Hàng đã qua => MỞ KHÓA, Sẵn sàng!")
+
                     self.dang_khoa = False
                     self.loai_da_gui = ""
                     self.khung_khong_phat_hien = 0

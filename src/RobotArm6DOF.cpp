@@ -6,90 +6,85 @@
 
 Adafruit_PWMServoDriver pwm = Adafruit_PWMServoDriver();
 
-int goc_hien_tai[6] = {25, 80, 90, 0, 0, 170}; 
-int kenh_servo[6]   = {0, 1, 2, 7, 8, 12};
-
+// Hàm chuyển đổi từ góc (độ) sang xung cho mạch PCA9685
 int angleToPulse(int ang) {
   ang = constrain(ang, 0, 180); 
   return map(ang, 0, 180, 150, 600);
 }
 
+// ------------------------------------------------------------------
+// HÀM ĐIỀU KHIỂN TỐI ƯU NHẤT: Bắn lệnh trực tiếp, không dùng vòng lặp
+// ------------------------------------------------------------------
+void dieuKhienServo(int kenh, int goc_muc_tieu, int delay_sau_cung) {
+  // Gửi thẳng lệnh đích đến để Servo tự chạy mượt mà nhất
+  pwm.setPWM(kenh, 0, angleToPulse(goc_muc_tieu));
+  
+  // Chờ cho servo chạy đến nơi rồi mới làm bước tiếp theo
+  if (delay_sau_cung > 0) {
+    vTaskDelay(pdMS_TO_TICKS(delay_sau_cung));
+  }
+}
+
 void initRobotArm6DOF() {
+  Wire.begin(21, 22); 
   pwm.begin();
   pwm.setPWMFreq(50); 
-  // Khởi tạo ép góc cứng ban đầu về Home an toàn
-  int goc_home[6] = {25, 80, 90, 0, 0, 170}; 
-  for(int i = 0; i < 6; i++) {
-    goc_hien_tai[i] = goc_home[i];
-    // Sử dụng kenh_servo để xuất đúng cổng vật lý
-    pwm.setPWM(kenh_servo[i], 0, angleToPulse(goc_hien_tai[i]));
-  }
-  vTaskDelay(pdMS_TO_TICKS(500)); 
+  
+  // Lần đầu khởi động, ép tay về vị trí an toàn lập tức
+  dieuKhienServo(KENH_DE_XOAY, GOC_NGU_DE, 0);
+  dieuKhienServo(KENH_KHOP_VAI, GOC_NGU_VAI, 0);
+  dieuKhienServo(KENH_KHOP_KHUYU, GOC_NGU_KHUYU, 0);
+  dieuKhienServo(KENH_KEO_GAP, GOC_MO, 500); 
 }
 
-//FREERTOS
-void diChuyenTatCa(int de, int vai, int khuyu, int co, int xoay, int kep, int toc_do_ms) {
-  int goc_dich[6] = {de, vai, khuyu, co, xoay, kep};
-  bool da_den_dich = false;
+// ----------------------------------------------------
+// LOGIC GẮP HÀNG (Mỗi servo chạy tự do, chờ xong mới tới servo khác)
+// ----------------------------------------------------
 
-  while (!da_den_dich) {
-    da_den_dich = true; 
-    for (int i = 0; i < 6; i++) {
-      if (goc_hien_tai[i] != goc_dich[i]) {
-        da_den_dich = false; 
-        if (goc_hien_tai[i] < goc_dich[i]) goc_hien_tai[i]++;
-        else goc_hien_tai[i]--;
-        // Gọi kênh thực tế thay vì gọi thứ tự i
-        pwm.setPWM(kenh_servo[i], 0, angleToPulse(goc_hien_tai[i]));
-      }
-    }
-    
-    // BẮT BUỘC dùng vTaskDelay thay vì delay thường để tránh crash hệ thống
-    vTaskDelay(pdMS_TO_TICKS(toc_do_ms)); 
-  }
-}
 void gapHangA() {
-  // 1. Hạ xuống (Mỏ kẹp mở sẵn ở góc 0)
-  diChuyenTatCa(25, 40, 100, 0, 0, 170, 15); 
-  vTaskDelay(pdMS_TO_TICKS(200)); 
-
-  // 2. Kẹp (Đóng mỏ kẹp về góc 90)
-  diChuyenTatCa(25, 40, 100, 0, 0, 80, 10);  
-  vTaskDelay(pdMS_TO_TICKS(200)); // Đợi kẹp chặt 
+  dieuKhienServo(KENH_KHOP_VAI, GOC_HA_VAI, 600);         // 2. Hạ vai
+  dieuKhienServo(KENH_KHOP_KHUYU, GOC_HA_KHUYU, 500);     // 3. Hạ khuỷu
   
-  // 3. Nhấc lên (Giữ nguyên mỏ kẹp = 80 để không làm rớt)
-  diChuyenTatCa(25, 60, 90, 0, 0, 80, 15); 
+  dieuKhienServo(KENH_KEO_GAP, GOC_DONG, 500);            // 4. Bóp kẹp (Chờ 0.5s cho chặt)
   
-  // 4. XOAY SANG KHAY A (Trục đế xoay từ 25 sang 80)
-  diChuyenTatCa(80, 60, 90, 0, 0, 80, 15);
+  dieuKhienServo(KENH_KHOP_KHUYU, GOC_NANG_KHUYU_A, 500); // 5. Nâng khuỷu lên
+  dieuKhienServo(KENH_KHOP_VAI, GOC_NANG_VAI_A, 500);     // 6. Nâng vai lên
   
-  // 5. Nhả hàng (Há mỏ kẹp về lại góc 170)
-  diChuyenTatCa(80, 60, 90, 0, 0, 170, 10);
-  vTaskDelay(pdMS_TO_TICKS(200)); 
+  dieuKhienServo(KENH_DE_XOAY, GOC_THUNG_A, 800);         // 7. Xoay mâm qua A
   
-  // 6. Về Home chờ nhịp tiếp theo
-  diChuyenTatCa(25, 80, 90, 0, 0, 170, 15);
+  dieuKhienServo(KENH_KEO_GAP, GOC_MO, 500);              // 8. Nhả kẹp thả hàng
+  
+  dieuKhienServo(KENH_DE_XOAY, GOC_NGU_DE, 800);          // 9. Xoay mâm về giữa
+  dieuKhienServo(KENH_KHOP_VAI, GOC_NGU_VAI, 500);        // 10. Thu vai về ngủ
 }
 
 void gapHangB() {
-  // 1. Hạ xuống
-  diChuyenTatCa(25, 40, 100, 0, 0, 170, 15); 
-  vTaskDelay(pdMS_TO_TICKS(200)); 
+  dieuKhienServo(KENH_KHOP_VAI, GOC_HA_VAI, 600);         //  Hạ vai
+  dieuKhienServo(KENH_KHOP_KHUYU, GOC_HA_KHUYU, 500);     //  Hạ khuỷu
+  
+  dieuKhienServo(KENH_KEO_GAP, GOC_DONG, 400);            //  Gắp
+  
+  dieuKhienServo(KENH_KHOP_VAI, GOC_NGU_VAI, 600);        // Nâng vai về vị trí đầu
+  dieuKhienServo(KENH_KHOP_KHUYU, GOC_HA_KHUYU_B, 500);   // Hạ khuỷu xuống thấp để nhả hàng
+  
+  dieuKhienServo(KENH_KEO_GAP, GOC_MO, 500);              // Nhả hàng 
+  
+  dieuKhienServo(KENH_KHOP_KHUYU, GOC_NGU_KHUYU, 500);    // Thu khuỷu về ngủ
+}
 
-  // 2. Kẹp 
-  diChuyenTatCa(25, 40, 100, 0, 0, 80, 10);  
-  vTaskDelay(pdMS_TO_TICKS(200)); 
+void gapHangC() {
+  dieuKhienServo(KENH_KHOP_VAI, GOC_HA_VAI, 600);         // 2. Hạ vai
+  dieuKhienServo(KENH_KHOP_KHUYU, GOC_HA_KHUYU, 500);     // 3. Hạ khuỷu
   
-  // 3. Nhấc lên 
-  diChuyenTatCa(25, 60, 100, 0, 0, 80, 15); 
+  dieuKhienServo(KENH_KEO_GAP, GOC_DONG, 500);            // 4. Bóp kẹp (Chờ 0.5s cho chặt)
   
-  // 4. Ngửa ra sau khay B
-  diChuyenTatCa(25, 110, 130, 0, 0, 80, 15); 
+  dieuKhienServo(KENH_KHOP_KHUYU, GOC_NANG_KHUYU_A, 500); // 5. Nâng khuỷu lên
+  dieuKhienServo(KENH_KHOP_VAI, GOC_NANG_VAI_A, 500);     // 6. Nâng vai lên
   
-  // 5. Nhả hàng
-  diChuyenTatCa(25, 110, 130, 0, 0, 170, 10);
-  vTaskDelay(pdMS_TO_TICKS(200)); 
-
-  // 6. Về Home 
-  diChuyenTatCa(25, 80, 90, 0, 0, 170, 15);
+  dieuKhienServo(KENH_DE_XOAY, GOC_THUNG_C, 800);         // 7. Xoay mâm qua c
+  
+  dieuKhienServo(KENH_KEO_GAP, GOC_MO, 500);              // 8. Nhả kẹp thả hàng
+  
+  dieuKhienServo(KENH_DE_XOAY, GOC_NGU_DE, 800);          // 9. Xoay mâm về giữa
+  dieuKhienServo(KENH_KHOP_VAI, GOC_NGU_VAI, 500);        // 10. Thu vai về ngủ
 }

@@ -25,6 +25,8 @@ String st_bang_tai = "DỪNG";
 String st_canh_tay = "ĐANG NGỦ";
 String st_cam_bien = "ĐANG NGỦ";
 
+volatile bool can_cap_nhat_web = false;
+
 void guiDuLieuGiaoDien() {
   if (client.connected()) {
     String payload = "{";
@@ -44,8 +46,10 @@ static EventGroupHandle_t xSuKienHeThong = NULL;
 
 #define BIT_HANG_A          (1 << 0)  
 #define BIT_HANG_B          (1 << 1)  
-#define BIT_VAT_PHAT_HIEN   (1 << 2)  
-#define BITS_CAM_BIEN_THUC  (BIT_HANG_A | BIT_HANG_B)
+#define BIT_HANG_C          (1 << 2)
+#define BIT_VAT_PHAT_HIEN   (1 << 3)  
+// Đã thêm BIT_HANG_C vào đây để cảm biến nhận diện đúng
+#define BITS_CAM_BIEN_THUC  (BIT_HANG_A | BIT_HANG_B | BIT_HANG_C) 
 
 TaskHandle_t TaskCanhTayHandle = NULL;
 
@@ -64,25 +68,27 @@ void callback(char* topic, byte* payload, unsigned int length) {
     message += (char)payload[i];
   }
   message.trim(); 
-  
-  Serial.println("[MQTT] Nhan lenh AI: " + message);
 
+  // KHI NHẬN LỆNH MỚI: Bắt buộc phải XÓA SẠCH các cờ cũ tránh dính lệnh
   if (message == "QR_C" || message == "C") {
-    dem_C++; 
-    st_cam_bien = "ĐANG NGỦ";
-    guiDuLieuGiaoDien();
-    xEventGroupClearBits(xSuKienHeThong, BITS_CAM_BIEN_THUC | BIT_VAT_PHAT_HIEN);
+    Serial.println("=> C");
+    st_cam_bien = "ĐANG THỨC";
+    can_cap_nhat_web = true;
+    xEventGroupClearBits(xSuKienHeThong, BIT_HANG_A | BIT_HANG_B | BIT_VAT_PHAT_HIEN); 
+    xEventGroupSetBits(xSuKienHeThong, BIT_HANG_C);
   }
   else if (message == "QR_A" || message == "A") {
+    Serial.println("=> A");
     st_cam_bien = "ĐANG THỨC";
-    guiDuLieuGiaoDien();
-    xEventGroupClearBits(xSuKienHeThong, BIT_HANG_B | BIT_VAT_PHAT_HIEN);
+    can_cap_nhat_web = true;
+    xEventGroupClearBits(xSuKienHeThong, BIT_HANG_B | BIT_HANG_C | BIT_VAT_PHAT_HIEN); 
     xEventGroupSetBits(xSuKienHeThong, BIT_HANG_A);
   }
   else if (message == "QR_B" || message == "B") {
+    Serial.println("=> B");
     st_cam_bien = "ĐANG THỨC";
-    guiDuLieuGiaoDien();
-    xEventGroupClearBits(xSuKienHeThong, BIT_HANG_A | BIT_VAT_PHAT_HIEN);
+    can_cap_nhat_web = true;
+    xEventGroupClearBits(xSuKienHeThong, BIT_HANG_A | BIT_HANG_C | BIT_VAT_PHAT_HIEN); 
     xEventGroupSetBits(xSuKienHeThong, BIT_HANG_B);
   }
 }
@@ -97,8 +103,16 @@ void LuongXuLyMQTT(void *pvParameters) {
       }
       Serial.println(" OK!");
       client.subscribe(topic_phan_loai);
+      can_cap_nhat_web = true; 
     }
-    client.loop();
+
+    client.loop(); 
+
+    if (can_cap_nhat_web) {
+      guiDuLieuGiaoDien();
+      can_cap_nhat_web = false; 
+    }
+
     vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
@@ -108,19 +122,17 @@ void LuongLogicHeThong(void *pvParameters) {
     EventBits_t bits = xEventGroupWaitBits(
       xSuKienHeThong,
       BIT_VAT_PHAT_HIEN,   
-      pdFALSE,             
+      pdTRUE,             
       pdTRUE,              
       portMAX_DELAY        
     );
 
     if ((bits & BIT_VAT_PHAT_HIEN) && (bits & BITS_CAM_BIEN_THUC)) {
+      Serial.println("[LOGIC] Phat hien hang -> Dung bang tai, goi canh tay!");
       dungBangTai();
       st_bang_tai = "DỪNG";
-      guiDuLieuGiaoDien();
+      can_cap_nhat_web = true;
       xTaskNotifyGive(TaskCanhTayHandle);
-    }
-    else if (bits & BIT_VAT_PHAT_HIEN) {
-      xEventGroupClearBits(xSuKienHeThong, BIT_VAT_PHAT_HIEN);
     }
   }
 }
@@ -134,33 +146,40 @@ void LuongCanhTay6DOF(void *pvParameters) {
       dem_A++; 
       st_canh_tay = "GẮP HÀNG A";
       st_cam_bien = "PHÁT HIỆN VẬT";
-      guiDuLieuGiaoDien();
+      can_cap_nhat_web = true;
       gapHangA();
-      st_canh_tay = "ĐANG NGỦ";
-      guiDuLieuGiaoDien();
     }
     else if (bits & BIT_HANG_B) {
       dem_B++; 
       st_canh_tay = "GẮP HÀNG B";
       st_cam_bien = "PHÁT HIỆN VẬT";
-      guiDuLieuGiaoDien();
+      can_cap_nhat_web = true;
       gapHangB();
-      st_canh_tay = "ĐANG NGỦ";
-      guiDuLieuGiaoDien();
     }
-
+    else if (bits & BIT_HANG_C) {
+      dem_C++; 
+      st_canh_tay = "GẮP HÀNG C";
+      st_cam_bien = "PHÁT HIỆN VẬT";
+      can_cap_nhat_web = true;
+      gapHangC();
+    }
+    
+    st_canh_tay = "ĐANG NGỦ";
+    can_cap_nhat_web = true;
+    
     int demCho = 0;
     while (digitalRead(13) == LOW && demCho < 100) { 
       vTaskDelay(pdMS_TO_TICKS(50));
       demCho++;
     }
 
-    xEventGroupClearBits(xSuKienHeThong, BIT_HANG_A | BIT_HANG_B | BIT_VAT_PHAT_HIEN);
+    // ĐÂY LÀ DÒNG QUAN TRỌNG NHẤT: Xóa sạch bộ nhớ cờ C sau khi gắp xong
+    xEventGroupClearBits(xSuKienHeThong, BIT_HANG_A | BIT_HANG_B | BIT_HANG_C | BIT_VAT_PHAT_HIEN);
 
     vTaskDelay(pdMS_TO_TICKS(300)); 
     chayBangTai();
-    st_bang_tai = "Đang chạy";
-    guiDuLieuGiaoDien();
+    st_bang_tai = "ĐANG CHẠY"; 
+    can_cap_nhat_web = true;
   }
 }
 
@@ -206,8 +225,8 @@ void setup() {
 
   Serial.println("[SYS] Tasks OK. Bang tai chay!");
   chayBangTai();
-  st_bang_tai = "Đang chạy";
-  guiDuLieuGiaoDien();
+  st_bang_tai = "ĐANG CHẠY";
+  can_cap_nhat_web = true;
 }
 
 void loop() {
