@@ -21,14 +21,13 @@ class LuongCamera:
         self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, ch.CHIEU_CAO_KHUNG)
         self.camera.set(cv2.CAP_PROP_FPS, 60)
 
-        self.loai_da_gui = ""
+        # --- HỆ THỐNG BẦU CỬ (VOTING SYSTEM) ---
+        self.phieu_bau = {"QR_A": 0, "QR_B": 0, "QR_C": 0}
         self.thoi_gian_gui_cuoi = 0
-        self.dang_khoa = False
-        self.khung_khong_phat_hien = 0
+        self.VACH_BAT_DAU = 150  # Điểm bắt đầu thu thập kết quả
+        self.VACH_CHOT_DON = 500  # Điểm chốt đơn gửi lệnh
 
         self.dang_chay = True
-        self.ten_cua_so = "He Thong Nhan Dien"
-
         self.luong = threading.Thread(target=self.cap_nhat_lien_tuc)
         self.luong.daemon = True
         self.luong.start()
@@ -50,81 +49,94 @@ class LuongCamera:
 
             ket_qua_ai = self.ai.phat_hien_doi_tuong(khung_hinh)
 
-            ten_lop_tot_nhat = None
-            do_tin_cay_tot = 0.0
-            box_tot_nhat = None
+            co_hop_trong_vung_bau_chon = False
+            co_hop_vuot_vach_dich = False
 
             for r in ket_qua_ai:
                 for box in r.boxes:
                     conf = float(box.conf[0])
-                    if conf > do_tin_cay_tot:
-                        do_tin_cay_tot = conf
-                        ten_lop_tot_nhat = self.ai.mo_hinh.names[int(box.cls[0])]
-                        box_tot_nhat = list(map(int, box.xyxy[0]))
+                    if conf >= ch.NGUONG_GUI_DI:
+                        ten_lop = self.ai.mo_hinh.names[int(box.cls[0])]
+                        nhan = self._chuan_hoa_nhan(ten_lop)
 
-            if ten_lop_tot_nhat is not None:
-                self.khung_khong_phat_hien = 0
+                        if nhan != "":
+                            x1, y1, x2, y2 = map(int, box.xyxy[0])
+                            cx = (x1 + x2) // 2  # Tính tọa độ tâm X của hộp hàng
 
-                nhan_chuan = self._chuan_hoa_nhan(ten_lop_tot_nhat)
+                            cv2.rectangle(
+                                khung_hinh, (x1, y1), (x2, y2), (0, 255, 0), 2
+                            )
+                            cv2.putText(
+                                khung_hinh,
+                                f"{nhan} ({conf:.2f})",
+                                (x1, y1 - 10),
+                                cv2.FONT_HERSHEY_SIMPLEX,
+                                0.6,
+                                (0, 255, 0),
+                                2,
+                            )
 
-                mau_sac = (0, 200, 0)
-                if box_tot_nhat:
-                    x1, y1, x2, y2 = box_tot_nhat
-                    cv2.rectangle(khung_hinh, (x1, y1), (x2, y2), mau_sac, 2)
-                    nhan_hien_thi = f"{ten_lop_tot_nhat} ({do_tin_cay_tot:.2f})"
-                    (w, h), _ = cv2.getTextSize(
-                        nhan_hien_thi, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2
-                    )
-                    cv2.rectangle(khung_hinh, (x1, y1 - 22), (x1 + w, y1), mau_sac, -1)
-                    cv2.putText(
-                        khung_hinh,
-                        nhan_hien_thi,
-                        (x1, y1 - 5),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.6,
-                        (0, 0, 0),
-                        2,
-                    )
+                            # LOGIC TÍNH PHIẾU BẦU DỰA TRÊN TỌA ĐỘ X
+                            if self.VACH_BAT_DAU <= cx <= self.VACH_CHOT_DON:
+                                self.phieu_bau[nhan] += 1
+                                co_hop_trong_vung_bau_chon = True
+                            elif cx > self.VACH_CHOT_DON:
+                                co_hop_vuot_vach_dich = True
 
-                thoi_gian_hien_tai = time.time()
-                la_nhan_hop_le = nhan_chuan != ""
-                du_do_tin_cay = do_tin_cay_tot >= ch.NGUONG_GUI_DI
-                la_loai_moi = nhan_chuan != self.loai_da_gui
-                het_thoi_gian_cho = thoi_gian_hien_tai - self.thoi_gian_gui_cuoi > 3.0
-
-                if la_nhan_hop_le and du_do_tin_cay and not self.dang_khoa:
-                    if la_loai_moi or het_thoi_gian_cho:
-                        # THÊM LOG BÁO PHÁT HIỆN Ở ĐÂY
-                        print(f"\n[AI] PHÁT HIỆN => {nhan_chuan} (Khóa chống spam!)")
-
-                        gui_lenh_dieu_khien(nhan_chuan)
-                        self.loai_da_gui = nhan_chuan
-                        self.thoi_gian_gui_cuoi = thoi_gian_hien_tai
-                        self.dang_khoa = True
-
-            else:
-                self.khung_khong_phat_hien += 1
-                if self.khung_khong_phat_hien >= 90:
-                    if self.dang_khoa:
-                        # THÊM LOG BÁO MỞ KHÓA Ở ĐÂY
-                        print("[AI] Hàng đã qua => MỞ KHÓA, Sẵn sàng!")
-
-                    self.dang_khoa = False
-                    self.loai_da_gui = ""
-                    self.khung_khong_phat_hien = 0
-
-            trang_thai_text = (
-                f"Trang thai: {'DANG XU LY - CHO...' if self.dang_khoa else 'SAN SANG'}"
-            )
-            cv2.putText(
+            # Vẽ hai đường ranh giới để bạn dễ quan sát trên Dashboard
+            cv2.line(
                 khung_hinh,
-                trang_thai_text,
-                (10, 30),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
+                (self.VACH_BAT_DAU, 0),
+                (self.VACH_BAT_DAU, 480),
                 (0, 255, 255),
                 2,
             )
+            cv2.line(
+                khung_hinh,
+                (self.VACH_CHOT_DON, 0),
+                (self.VACH_CHOT_DON, 480),
+                (0, 0, 255),
+                2,
+            )
+
+            # Hiện số phiếu trực tiếp lên Camera
+            txt_phieu = f"Phieu: A:{self.phieu_bau['QR_A']} B:{self.phieu_bau['QR_B']} C:{self.phieu_bau['QR_C']}"
+            cv2.putText(
+                khung_hinh,
+                txt_phieu,
+                (10, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                (255, 255, 0),
+                2,
+            )
+
+            thoi_gian_hien_tai = time.time()
+
+            # NẾU CÓ HỘP VƯỢT VẠCH ĐÍCH -> CHỐT KẾT QUẢ
+            if co_hop_vuot_vach_dich:
+                tong_phieu = sum(self.phieu_bau.values())
+                # Phải thu thập ít nhất 5 phiếu và cách lần chốt trước 0.8 giây để tránh spam
+                if tong_phieu > 5 and (
+                    thoi_gian_hien_tai - self.thoi_gian_gui_cuoi > 0.8
+                ):
+                    nhan_win = max(self.phieu_bau, key=self.phieu_bau.get)
+                    print(
+                        f"\n[AI] >>> ĐÃ CHỐT HÀNG: {nhan_win} (Với {self.phieu_bau[nhan_win]}/{tong_phieu} khung hình đúng) <<<"
+                    )
+
+                    gui_lenh_dieu_khien(nhan_win)
+
+                    # Xóa sạch phiếu bầu để đón hộp tiếp theo ngay lập tức
+                    self.phieu_bau = {"QR_A": 0, "QR_B": 0, "QR_C": 0}
+                    self.thoi_gian_gui_cuoi = thoi_gian_hien_tai
+
+            # Nếu băng chuyền trống trơn, tự động dọn rác thùng phiếu
+            if not co_hop_trong_vung_bau_chon and not co_hop_vuot_vach_dich:
+                if sum(self.phieu_bau.values()) > 0 and (
+                    thoi_gian_hien_tai - self.thoi_gian_gui_cuoi > 0.8
+                ):
+                    self.phieu_bau = {"QR_A": 0, "QR_B": 0, "QR_C": 0}
 
             self.khung_hinh_hien_tai = khung_hinh.copy()
             time.sleep(0.01)

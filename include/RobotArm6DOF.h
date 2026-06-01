@@ -24,7 +24,7 @@
 #define GOC_THUNG_C     130
 
 // Góc của Khớp Vai (Kênh 1)
-#define GOC_NGU_VAI     90
+#define GOC_NGU_VAI     95
 #define GOC_HA_VAI      35
 #define GOC_NANG_VAI_A  60
 #define GOC_NANG_VAI_B  110 // Ngửa ra sau
@@ -32,7 +32,7 @@
 // Góc của Khớp Khuỷu (Kênh 2)
 #define GOC_NGU_KHUYU   90
 #define GOC_HA_KHUYU    90
-#define GOC_HA_KHUYU_B  120
+#define GOC_HA_KHUYU_B  125
 
 #define GOC_NANG_KHUYU_A 90
 #define GOC_NANG_KHUYU_B 90
