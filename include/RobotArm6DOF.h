@@ -18,7 +18,7 @@
 #define GOC_DONG        80
 
 // Góc của Trục Đế (Kênh 0)
-#define GOC_NGU_DE      22
+#define GOC_NGU_DE      21
 #define GOC_THUNG_A     90
 #define GOC_THUNG_B     22  // Khay B gắp xong ngửa thẳng ra sau, không xoay đế
 #define GOC_THUNG_C     130
@@ -32,7 +32,7 @@
 // Góc của Khớp Khuỷu (Kênh 2)
 #define GOC_NGU_KHUYU   90
 #define GOC_HA_KHUYU    90
-#define GOC_HA_KHUYU_B  125
+#define GOC_HA_KHUYU_B  130
 
 #define GOC_NANG_KHUYU_A 90
 #define GOC_NANG_KHUYU_B 90

@@ -98,7 +98,11 @@ void LuongLogicHeThong(void *pvParameters) {
       dang_gap_hang = true; // khóa cảm biến để tránh chớp tắt khi gắp hàng
 
       char loai_hang_can_gap;
-      if (xQueueReceive(xQueueHangHoa, &loai_hang_can_gap, 0) == pdPASS) {
+      
+      // -------------------------------------------------------------
+      // BÍ QUYẾT BÙ TRỄ MẠNG (Tạm dừng tối đa 500ms để chờ lệnh MQTT tới)
+      // -------------------------------------------------------------
+      if (xQueueReceive(xQueueHangHoa, &loai_hang_can_gap, pdMS_TO_TICKS(500)) == pdPASS) {
         Serial.print("[LOGIC] VAT DEN! Goi canh tay gap loai: "); Serial.println(loai_hang_can_gap);
         dungBangTai(); st_bang_tai = "DỪNG"; can_cap_nhat_web = true;
         
@@ -109,7 +113,6 @@ void LuongLogicHeThong(void *pvParameters) {
         xTaskNotifyGive(TaskCanhTayHandle);
       } else {
         Serial.println("[LOGIC] Hang rỗng/Khong co QR -> CHO TROI VÀO THUNG RAC!");
-        // Không dừng băng tải, nhưng phải đợi vật rác đi qua hết mới mở khóa
         vTaskDelay(pdMS_TO_TICKS(1000)); 
         dang_gap_hang = false; 
       }
