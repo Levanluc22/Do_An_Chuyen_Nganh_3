@@ -1,111 +1,179 @@
 import cv2
 import threading
 import time
-import math
+from pyzbar.pyzbar import decode
 import config as ch
-from gui_dulieu_ESP32 import gui_du_lieu_bat_dong_bo
+from gui_dulieu_ESP32 import gui_lenh_dieu_khien
+
 
 class LuongCamera:
     def __init__(self, bo_xu_ly_ai):
-        self.ai = bo_xu_ly_ai # Lưu đối tượng AI được truyền vào
-        
-        print("--- Đang mở Camera... ---")
-        # Thử mở với backend DSHOW trên Windows để khởi động nhanh hơn
+        self.ai = bo_xu_ly_ai
+        self.khung_hinh_hien_tai = None
+
         self.camera = cv2.VideoCapture(1, cv2.CAP_DSHOW)
         if not self.camera.isOpened():
-             print("Backend DSHOW thất bại, thử mặc định...")
-             self.camera = cv2.VideoCapture(1)
-             if not self.camera.isOpened():
-                print("LỖI: Không thể mở Webcam!")
+            self.camera = cv2.VideoCapture(0)
+            if not self.camera.isOpened():
+                print("[LỖI] Không thể mở Webcam!")
                 exit(1)
-             
-        # Cài đặt độ phân giải
+
         self.camera.set(cv2.CAP_PROP_FRAME_WIDTH, ch.CHIEU_RONG_KHUNG)
         self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, ch.CHIEU_CAO_KHUNG)
         self.camera.set(cv2.CAP_PROP_FPS, 60)
 
-        # Các biến trạng thái
-        self.loai_gui_gan_nhat = ""
-        self.thoi_gian_gui_cuoi = 0
-        self.dang_chay = True
-        self.ten_cua_so = "He Thong Nhan Dien (Nhan 'q' de thoat)"
+        self.phieu_bau = {"QR_A": 0, "QR_B": 0, "QR_C": 0}
+        self.khoa_gui_lenh = False
+        self.thoi_gian_nhin_thay_cuoi = time.time()
 
-        # Khởi động luồng xử lý
+        self.dang_chay = True
         self.luong = threading.Thread(target=self.cap_nhat_lien_tuc)
         self.luong.daemon = True
         self.luong.start()
-        print(f"--- Camera OK. Cửa sổ hiển thị: '{self.ten_cua_so}' ---")
 
     def cap_nhat_lien_tuc(self):
-        """Vòng lặp chính: Đọc -> AI -> Logic gửi -> Hiển thị"""
         while self.dang_chay:
             thanh_cong, khung_hinh = self.camera.read()
             if not thanh_cong:
                 time.sleep(0.01)
                 continue
-            
-            # 1. GỌI AI NHẬN DIỆN
-            # >>> LƯU Ý TÊN HÀM NÀY PHẢI KHỚP VỚI FILE xu_ly_ai.py <<<
-            ket_qua_ai = self.ai.phat_hien_doi_tuong(khung_hinh)
-            
-            phat_hien_trong_khung_nay = None
 
-            # 2. DUYỆT KẾT QUẢ VÀ XỬ LÝ
+            ket_qua_ai = self.ai.phat_hien_doi_tuong(khung_hinh)
+            h_img, w_img = khung_hinh.shape[:2]
+
+            co_nhin_thay_box = False
+
             for r in ket_qua_ai:
                 for box in r.boxes:
-                    id_lop = int(box.cls[0])
-                    # Lấy tên lớp (ví dụ: "QR_A", "QR_B", "chai_nuoc"...)
-                    ten_lop = self.ai.mo_hinh.names[id_lop] 
-                    do_tin_cay = box.conf[0]
-                    x1, y1, x2, y2 = map(int, box.xyxy[0])
-                    
-                    phat_hien_trong_khung_nay = ten_lop
+                    conf = float(box.conf[0])
+                    if conf >= ch.NGUONG_GUI_DI:
+                        co_nhin_thay_box = True
+                        self.thoi_gian_nhin_thay_cuoi = time.time()
 
-                    # --- LOGIC GỬI (Chống Spam) ---
-                    thoi_gian_hien_tai = time.time()
-                    la_loai_moi = (ten_lop != self.loai_gui_gan_nhat)
-                    het_thoi_gian_cho = (thoi_gian_hien_tai - self.thoi_gian_gui_cuoi > ch.THOI_GIAN_CHO_GUI)
+                        x1, y1, x2, y2 = map(int, box.xyxy[0])
+                        cv2.rectangle(khung_hinh, (x1, y1), (x2, y2), (255, 0, 0), 2)
 
-                    if la_loai_moi or het_thoi_gian_cho:
-                        # Chỉ gửi nếu độ tin cậy rất cao
-                        if do_tin_cay >= ch.NGUONG_GUI_DI:
-                            print(f">>> Phát hiện '{ten_lop}' ({do_tin_cay:.2f}) -> Gửi ESP32")
-                            gui_du_lieu_bat_dong_bo(ten_lop)
-                            
-                            self.loai_gui_gan_nhat = ten_lop
-                            self.thoi_gian_gui_cuoi = thoi_gian_hien_tai
-                            mau_sac = (0, 255, 0) # Xanh lá (Đã gửi)
-                        else:
-                            mau_sac = (0, 165, 255) # Cam (Chưa đủ tin cậy)
-                    else:
-                         mau_sac = (0, 255, 255) # Vàng (Đang chờ gửi lại)
+                        pad = 20
+                        y1_crop = max(0, y1 - pad)
+                        y2_crop = min(h_img, y2 + pad)
+                        x1_crop = max(0, x1 - pad)
+                        x2_crop = min(w_img, x2 + pad)
 
-                    # --- VẼ KHUNG VÀ CHỮ ---
-                    cv2.rectangle(khung_hinh, (x1, y1), (x2, y2), mau_sac, 2)
-                    nhan_hien_thi = f"{ten_lop} ({do_tin_cay:.2f})"
-                    # Vẽ nền chữ cho dễ đọc
-                    (w, h), _ = cv2.getTextSize(nhan_hien_thi, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
-                    cv2.rectangle(khung_hinh, (x1, y1 - 20), (x1 + w, y1), mau_sac, -1)
-                    cv2.putText(khung_hinh, nhan_hien_thi, (x1, y1 - 5), 
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,0,0), 2)
+                        vung_qr_crop = khung_hinh[y1_crop:y2_crop, x1_crop:x2_crop]
+                        if vung_qr_crop.shape[0] < 10 or vung_qr_crop.shape[1] < 10:
+                            continue
 
-            # Reset trạng thái nếu lâu không thấy gì
-            if phat_hien_trong_khung_nay is None and (time.time() - self.thoi_gian_gui_cuoi > ch.THOI_GIAN_CHO_GUI):
-                 self.loai_gui_gan_nhat = ""
+                        vung_qr_zoom = cv2.resize(
+                            vung_qr_crop,
+                            None,
+                            fx=2.0,
+                            fy=2.0,
+                            interpolation=cv2.INTER_CUBIC,
+                        )
+                        gray_crop = cv2.cvtColor(vung_qr_zoom, cv2.COLOR_BGR2GRAY)
+                        _, thresh_crop = cv2.threshold(
+                            gray_crop, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU
+                        )
 
-            # 3. HIỂN THỊ LÊN MÀN HÌNH
-            cv2.imshow(self.ten_cua_so, khung_hinh)
+                        barcodes = decode(thresh_crop)
+                        nhan_doc_duoc = ""
 
-            # Kiểm tra phím nhấn 'q' hoặc đóng cửa sổ
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord('q') or cv2.getWindowProperty(self.ten_cua_so, cv2.WND_PROP_VISIBLE) < 1:
-                self.dang_chay = False
-            
+                        for barcode in barcodes:
+                            raw_data = barcode.data.decode("utf-8").strip()
+                            data_qr = raw_data.upper()
+
+                            if (
+                                data_qr.endswith("A")
+                                or data_qr == "A"
+                                or data_qr == "QR_A"
+                            ):
+                                nhan_doc_duoc = "QR_A"
+                            elif (
+                                data_qr.endswith("B")
+                                or data_qr == "B"
+                                or data_qr == "QR_B"
+                            ):
+                                nhan_doc_duoc = "QR_B"
+                            elif (
+                                data_qr.endswith("C")
+                                or data_qr == "C"
+                                or data_qr == "QR_C"
+                            ):
+                                nhan_doc_duoc = "QR_C"
+
+                        if nhan_doc_duoc != "":
+                            cv2.putText(
+                                khung_hinh,
+                                f"PYZBAR OK: {nhan_doc_duoc}",
+                                (x1, y1 - 5),
+                                cv2.FONT_HERSHEY_SIMPLEX,
+                                0.7,
+                                (0, 255, 0),
+                                2,
+                            )
+
+                            if not self.khoa_gui_lenh:
+                                self.phieu_bau[nhan_doc_duoc] += 1
+                                print(
+                                    f"[VOTING] Đã đọc được {nhan_doc_duoc} ({self.phieu_bau[nhan_doc_duoc]}/2 phiếu)"
+                                )
+
+            if not self.khoa_gui_lenh:
+                tong_phieu = sum(self.phieu_bau.values())
+                if tong_phieu >= 2:
+                    nhan_win = max(self.phieu_bau, key=self.phieu_bau.get)
+                    print(f"\n[AI+SCAN] >>> CHỐT ĐƠN SỚM: {nhan_win} <<<")
+                    print(
+                        f"[AI+SCAN] >>> Đang đẩy lệnh xuống Hàng Đợi (Queue) của ESP32...\n"
+                    )
+
+                    gui_lenh_dieu_khien(nhan_win)
+                    self.khoa_gui_lenh = True
+
+            thoi_gian_hien_tai = time.time()
+
+            # --- SỬA LỖI 2: Giảm thời gian mở khóa xuống 0.4s để test tay liên tục không bị kẹt ---
+            if not co_nhin_thay_box and (
+                thoi_gian_hien_tai - self.thoi_gian_nhin_thay_cuoi > 0.4
+            ):
+                if self.khoa_gui_lenh or sum(self.phieu_bau.values()) > 0:
+                    print("[SYS] Băng tải trống. Xóa dữ liệu cũ, mở khóa đón hộp mới.")
+                    self.phieu_bau = {"QR_A": 0, "QR_B": 0, "QR_C": 0}
+                    self.khoa_gui_lenh = False
+
+            txt_phieu = f"Phieu: A:{self.phieu_bau['QR_A']} B:{self.phieu_bau['QR_B']} C:{self.phieu_bau['QR_C']}"
+            cv2.putText(
+                khung_hinh,
+                txt_phieu,
+                (10, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                (255, 255, 0),
+                2,
+            )
+
+            trang_thai = (
+                "KHOA (Dang cho cam bien...)"
+                if self.khoa_gui_lenh
+                else "DANG TIM KIEM..."
+            )
+            mau_tt = (0, 0, 255) if self.khoa_gui_lenh else (0, 255, 0)
+            cv2.putText(
+                khung_hinh,
+                trang_thai,
+                (10, 60),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                mau_tt,
+                2,
+            )
+
+            self.khung_hinh_hien_tai = khung_hinh.copy()
+            time.sleep(0.01)
+
     def dung_lai(self):
-        """Dọn dẹp tài nguyên khi tắt"""
         self.dang_chay = False
-        time.sleep(0.5) # Chờ luồng kết thúc
+        time.sleep(0.5)
         if self.camera.isOpened():
             self.camera.release()
         cv2.destroyAllWindows()
-        print("Đã đóng Camera.")

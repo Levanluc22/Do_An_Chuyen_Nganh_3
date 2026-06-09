@@ -4,7 +4,7 @@
 
 # --- CẤU HÌNH KẾT NỐI ĐẾN ESP32 ---
 # >>> HÃY SỬA IP NÀY SAU KHI NẠP CODE CHO ESP32 VÀ XEM TRÊN SERIAL MONITOR <<<
-IP_ESP32 = "172.20.10.14"  # Ví dụ: "192.168.0.105"
+IP_ESP32 = "192.168.0.114"  # Ví dụ: "192.168.0.105"
 CONG_ESP32 = 80
 DUONG_DAN_DU_LIEU = "/data"
 TEN_THAM_SO = "value"
@@ -12,7 +12,7 @@ TEN_THAM_SO = "value"
 URL_ESP32 = f"http://{IP_ESP32}:{CONG_ESP32}{DUONG_DAN_DU_LIEU}"
 
 # --- CẤU HÌNH AI VÀ CAMERA ---
-DUONG_DAN_MO_HINH = "./best.pt" # Đảm bảo file này nằm cùng thư mục
+DUONG_DAN_MO_HINH = "best.pt"  # Đảm bảo file này nằm cùng thư mục
 
 # Ngưỡng tin cậy để vẽ khung (ví dụ 0.5 là 50% chắc chắn)
 NGUONG_PHAT_HIEN = 0.5
