@@ -6,6 +6,7 @@
 #include <freertos/task.h>
 #include <freertos/event_groups.h>
 #include <freertos/queue.h>
+#include <ArduinoOTA.h>   // Nạp code qua WiFi (OTA)
 #include "hethongbangtai.h"
 #include "RobotArm6DOF.h"
 
@@ -14,6 +15,10 @@ const char* password    = "12345678";
 const char* mqtt_broker = "10.220.54.61";
 const int   mqtt_port   = 1883;
 const char* topic_phan_loai = "vku/levanluc/hethong_phanloai_2026";
+
+// --- OTA: nạp code qua WiFi ---
+const char* ota_hostname = "esp32-bangtai";   // truy cập: esp32-bangtai.local
+const char* ota_password = "dacn3-ota";       // ĐỔI mật khẩu này, và đổi --auth trong platformio.ini cho khớp
 
 WiFiClient espClient;
 PubSubClient client(espClient);
@@ -55,6 +60,30 @@ void IRAM_ATTR ngatCamBienE18() {
     }
   }
   thoi_gian_ngat_cuoi = thoi_gian_hien_tai;
+}
+
+// Khởi tạo OTA: khi bắt đầu nhận firmware thì dừng băng tải và khóa cảm biến để an toàn
+void khoiTaoOTA() {
+  ArduinoOTA.setHostname(ota_hostname);
+  ArduinoOTA.setPassword(ota_password);
+  ArduinoOTA.onStart([]() {
+    dang_gap_hang = true;                                  // chặn kích hoạt gắp mới
+    detachInterrupt(digitalPinToInterrupt(13));
+    dungBangTai();
+    Serial.println("[OTA] Bat dau nap code - da dung bang tai");
+  });
+  ArduinoOTA.onEnd([]() { Serial.println("\n[OTA] Nap xong, khoi dong lai..."); });
+  ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
+    static int moc_cu = -1;
+    int moc = (done * 10) / total;                         // in mỗi 10%
+    if (moc != moc_cu) { moc_cu = moc; Serial.printf("[OTA] %u%%\n", moc * 10); }
+  });
+  ArduinoOTA.onError([](ota_error_t loi) {
+    Serial.printf("[OTA] Loi %u -> khoi dong lai\n", (unsigned)loi);
+    ESP.restart();                                         // firmware cũ vẫn còn nguyên khi OTA lỗi
+  });
+  ArduinoOTA.begin();
+  Serial.printf("[OTA] San sang: %s.local\n", ota_hostname);
 }
 
 void callback(char* topic, byte* payload, unsigned int length) {
@@ -161,6 +190,7 @@ void setup() {
   WiFi.mode(WIFI_STA); WiFi.begin(ssid, password);
   while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
   Serial.println(" OK! IP: " + WiFi.localIP().toString());
+  khoiTaoOTA();
 
   client.setServer(mqtt_broker, mqtt_port);
   client.setCallback(callback);
@@ -172,4 +202,7 @@ void setup() {
   chayBangTai(); st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
 }
 
-void loop() { vTaskDelay(pdMS_TO_TICKS(1000)); }
+void loop() {
+  ArduinoOTA.handle();               // phải gọi thường xuyên để nhận firmware qua WiFi
+  vTaskDelay(pdMS_TO_TICKS(20));
+}

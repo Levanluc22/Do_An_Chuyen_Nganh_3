@@ -3,3 +3,9 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+
+# Dữ liệu ảnh và bản build phục vụ ĐATN (không đưa vào git)
+RAW/
+DATASET_V2/
+*.zip
+tools/__pycache__/
