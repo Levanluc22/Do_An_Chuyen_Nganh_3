@@ -9,3 +9,5 @@ RAW/
 DATASET_V2/
 *.zip
 tools/__pycache__/
+__pycache__/
+~$*.docx
