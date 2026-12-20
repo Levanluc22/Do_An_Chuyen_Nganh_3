@@ -23,8 +23,19 @@ const char* ota_password = "dacn3-ota";       // ĐỔI mật khẩu này, và �
 WiFiClient espClient;
 PubSubClient client(espClient);
 
+// --- Cảm biến và các mốc thời gian của chuỗi điều khiển (ms) ---
+#define CHAN_CAM_BIEN        13
+#define CHONG_DOI_MS         200   // chống dội cảm biến E18
+#define CHO_NHAN_MS          500   // chờ nhãn từ PC khi hộp tới cảm biến
+#define MO_KHOA_KHONG_NHAN_MS 1000 // mở khóa sau khi hộp không nhãn đi qua
+#define KIEM_TRA_LAI_MS      500   // sau khi băng tải chạy lại, chờ rồi xem hộp kế tiếp
+
 int dem_A = 0, dem_B = 0, dem_C = 0;
-String st_bang_tai = "DỪNG", st_canh_tay = "ĐANG NGỦ", st_cam_bien = "ĐANG NGỦ";
+// Trạng thái hiển thị: dùng con trỏ tới chuỗi hằng (ghi con trỏ là nguyên tử) thay cho String,
+// vì ba tác vụ trên hai lõi cùng đọc/ghi các biến này.
+const char* volatile st_bang_tai = "DỪNG";
+const char* volatile st_canh_tay = "ĐANG NGỦ";
+const char* volatile st_cam_bien = "ĐANG NGỦ";
 volatile bool can_cap_nhat_web = false;
 
 // KHOÁ BẢO VỆ CẢM BIẾN TRÁNH RÚT TRỘM HÀNG ĐỢI
@@ -43,16 +54,18 @@ TaskHandle_t TaskCanhTayHandle = NULL;
 
 void guiDuLieuGiaoDien() {
   if (client.connected()) {
-    String payload = "{\"A\":" + String(dem_A) + ",\"B\":" + String(dem_B) + ",\"C\":" + String(dem_C) + 
-                     ",\"bt\":\"" + st_bang_tai + "\",\"ct\":\"" + st_canh_tay + "\",\"cb\":\"" + st_cam_bien + "\"}";
-    client.publish("vku/levanluc/hethong_phanloai_2026/dash", payload.c_str(), true);
+    char payload[192];
+    snprintf(payload, sizeof(payload),
+             "{\"A\":%d,\"B\":%d,\"C\":%d,\"bt\":\"%s\",\"ct\":\"%s\",\"cb\":\"%s\"}",
+             dem_A, dem_B, dem_C, st_bang_tai, st_canh_tay, st_cam_bien);
+    client.publish("vku/levanluc/hethong_phanloai_2026/dash", payload, true);
   }
 }
 
 void IRAM_ATTR ngatCamBienE18() {
   unsigned long thoi_gian_hien_tai = millis();
   // Khóa cứng: Chỉ nhận tín hiệu khi đang rảnh rỗi và cách nhau 200ms chống chớp tắt
-  if (thoi_gian_hien_tai - thoi_gian_ngat_cuoi > 200) {
+  if (thoi_gian_hien_tai - thoi_gian_ngat_cuoi > CHONG_DOI_MS) {
     if (!dang_gap_hang) {
       BaseType_t xHigherPriorityTaskWoken = pdFALSE;
       xEventGroupSetBitsFromISR(xSuKienHeThong, BIT_VAT_PHAT_HIEN, &xHigherPriorityTaskWoken);
@@ -68,7 +81,7 @@ void khoiTaoOTA() {
   ArduinoOTA.setPassword(ota_password);
   ArduinoOTA.onStart([]() {
     dang_gap_hang = true;                                  // chặn kích hoạt gắp mới
-    detachInterrupt(digitalPinToInterrupt(13));
+    detachInterrupt(digitalPinToInterrupt(CHAN_CAM_BIEN));
     dungBangTai();
     Serial.println("[OTA] Bat dau nap code - da dung bang tai");
   });
@@ -87,14 +100,16 @@ void khoiTaoOTA() {
 }
 
 void callback(char* topic, byte* payload, unsigned int length) {
-  String message = "";
-  for (unsigned int i = 0; i < length; i++) message += (char)payload[i];
-  message.trim(); 
+  // Bỏ khoảng trắng hai đầu, không cấp phát bộ nhớ động
+  while (length > 0 && isspace(payload[length - 1])) length--;
+  while (length > 0 && isspace(payload[0])) { payload++; length--; }
 
   char loai_hang_moi = '\0';
-  if (message == "QR_C" || message == "C") loai_hang_moi = 'C';
-  else if (message == "QR_A" || message == "A") loai_hang_moi = 'A';
-  else if (message == "QR_B" || message == "B") loai_hang_moi = 'B';
+  bool co_tien_to = (length == 4 && memcmp(payload, "QR_", 3) == 0);
+  if (length == 1 || co_tien_to) {
+    char chu = (char)payload[length - 1];
+    if (chu == 'A' || chu == 'B' || chu == 'C') loai_hang_moi = chu;
+  }
 
   if (loai_hang_moi != '\0') {
     Serial.print("=> AI Da day vao Hang Doi: "); Serial.println(loai_hang_moi);
@@ -131,7 +146,7 @@ void LuongLogicHeThong(void *pvParameters) {
       // -------------------------------------------------------------
       // BÍ QUYẾT BÙ TRỄ MẠNG (Tạm dừng tối đa 500ms để chờ lệnh MQTT tới)
       // -------------------------------------------------------------
-      if (xQueueReceive(xQueueHangHoa, &loai_hang_can_gap, pdMS_TO_TICKS(500)) == pdPASS) {
+      if (xQueueReceive(xQueueHangHoa, &loai_hang_can_gap, pdMS_TO_TICKS(CHO_NHAN_MS)) == pdPASS) {
         Serial.print("[LOGIC] VAT DEN! Goi canh tay gap loai: "); Serial.println(loai_hang_can_gap);
         dungBangTai(); st_bang_tai = "DỪNG"; can_cap_nhat_web = true;
         
@@ -142,7 +157,7 @@ void LuongLogicHeThong(void *pvParameters) {
         xTaskNotifyGive(TaskCanhTayHandle);
       } else {
         Serial.println("[LOGIC] Hang rỗng/Khong co QR -> CHO TROI VÀO THUNG RAC!");
-        vTaskDelay(pdMS_TO_TICKS(1000)); 
+        vTaskDelay(pdMS_TO_TICKS(MO_KHOA_KHONG_NHAN_MS));
         dang_gap_hang = false; 
       }
     }
@@ -161,13 +176,14 @@ void LuongCanhTay6DOF(void *pvParameters) {
     st_canh_tay = "ĐANG NGỦ"; st_cam_bien = "ĐANG NGỦ"; can_cap_nhat_web = true;
     xEventGroupClearBits(xSuKienHeThong, BIT_HANG_A | BIT_HANG_B | BIT_HANG_C | BIT_VAT_PHAT_HIEN);
 
-    chayBangTai(); st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
+    st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
+    chayBangTai();   // tăng tốc dần, mất THOI_GIAN_TANG_TOC_MS
 
-    // Đợi 0.5s để hộp hiện tại bị gắp dứt khoát ra khỏi tầm nhìn của E18
-    vTaskDelay(pdMS_TO_TICKS(500)); 
+    // Tổng cộng vẫn đợi 0.5s từ lúc băng tải chạy lại, để hộp vừa gắp ra khỏi tầm nhìn của E18
+    vTaskDelay(pdMS_TO_TICKS(KIEM_TRA_LAI_MS - THOI_GIAN_TANG_TOC_MS));
 
     // Nếu hộp tiếp theo đã chờ sẵn ở mép cảm biến
-    if (digitalRead(13) == LOW) {
+    if (digitalRead(CHAN_CAM_BIEN) == LOW) {
       Serial.println("[SYS] Hop thu 2 da o cam bien -> Kich hoat tiep tuc gap!");
       xEventGroupSetBits(xSuKienHeThong, BIT_VAT_PHAT_HIEN);
     } else {
@@ -184,8 +200,8 @@ void setup() {
   xSuKienHeThong = xEventGroupCreate();
   
   initHeThongBangTai(); initRobotArm6DOF();
-  pinMode(13, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(13), ngatCamBienE18, FALLING);
+  pinMode(CHAN_CAM_BIEN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(CHAN_CAM_BIEN), ngatCamBienE18, FALLING);
 
   WiFi.mode(WIFI_STA); WiFi.begin(ssid, password);
   while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
@@ -199,7 +215,8 @@ void setup() {
   xTaskCreatePinnedToCore(LuongLogicHeThong,"Task_Logic", 3072, NULL, 3, NULL,               1);
   xTaskCreatePinnedToCore(LuongCanhTay6DOF, "Task_Arm",   4096, NULL, 2, &TaskCanhTayHandle, 1);
 
-  chayBangTai(); st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
+  st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
+  chayBangTai();
 }
 
 void loop() {

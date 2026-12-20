@@ -38,7 +38,6 @@
 #define GOC_NANG_KHUYU_B 90
 
 void initRobotArm6DOF();
-void diChuyenTatCa(int de, int vai, int khuyu, int co, int xoay, int kep, int toc_do_ms);
 void gapHangA();
 void gapHangB();
 void gapHangC();
