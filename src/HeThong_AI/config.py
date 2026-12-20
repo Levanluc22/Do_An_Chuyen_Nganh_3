@@ -20,6 +20,13 @@ NGUONG_PHAT_HIEN = 0.5
 # Ngưỡng tin cậy ĐỂ GỬI sang ESP32 (cần cao hơn để tránh gửi sai)
 NGUONG_GUI_DI = 0.85
 
+# Bộ giải mã QR trên vùng crop: "wechat" (OpenCV contrib) hoặc "pyzbar" (cách cũ)
+BO_GIAI_MA = "wechat"
+
+# Khi WeChat không đọc được thì thử thêm pyzbar (Otsu) trên cùng crop.
+# Đo offline: chỉ cứu thêm 9/2.450 lần thử nên mặc định tắt.
+DU_PHONG_PYZBAR = False
+
 # Thời gian chờ giữa các lần gửi lại CÙNG MỘT loại (giây) để tránh spam
 THOI_GIAN_CHO_GUI = 1.5
 

@@ -1,9 +1,9 @@
 import cv2
 import threading
 import time
-from pyzbar.pyzbar import decode
 import config as ch
 from gui_dulieu_ESP32 import gui_lenh_dieu_khien
+from giai_ma_qr import giai_ma
 
 
 class LuongCamera:
@@ -63,48 +63,12 @@ class LuongCamera:
                         if vung_qr_crop.shape[0] < 10 or vung_qr_crop.shape[1] < 10:
                             continue
 
-                        vung_qr_zoom = cv2.resize(
-                            vung_qr_crop,
-                            None,
-                            fx=2.0,
-                            fy=2.0,
-                            interpolation=cv2.INTER_CUBIC,
-                        )
-                        gray_crop = cv2.cvtColor(vung_qr_zoom, cv2.COLOR_BGR2GRAY)
-                        _, thresh_crop = cv2.threshold(
-                            gray_crop, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU
-                        )
-
-                        barcodes = decode(thresh_crop)
-                        nhan_doc_duoc = ""
-
-                        for barcode in barcodes:
-                            raw_data = barcode.data.decode("utf-8").strip()
-                            data_qr = raw_data.upper()
-
-                            if (
-                                data_qr.endswith("A")
-                                or data_qr == "A"
-                                or data_qr == "QR_A"
-                            ):
-                                nhan_doc_duoc = "QR_A"
-                            elif (
-                                data_qr.endswith("B")
-                                or data_qr == "B"
-                                or data_qr == "QR_B"
-                            ):
-                                nhan_doc_duoc = "QR_B"
-                            elif (
-                                data_qr.endswith("C")
-                                or data_qr == "C"
-                                or data_qr == "QR_C"
-                            ):
-                                nhan_doc_duoc = "QR_C"
+                        nhan_doc_duoc = giai_ma(vung_qr_crop)
 
                         if nhan_doc_duoc != "":
                             cv2.putText(
                                 khung_hinh,
-                                f"PYZBAR OK: {nhan_doc_duoc}",
+                                f"QR OK: {nhan_doc_duoc}",
                                 (x1, y1 - 5),
                                 cv2.FONT_HERSHEY_SIMPLEX,
                                 0.7,
