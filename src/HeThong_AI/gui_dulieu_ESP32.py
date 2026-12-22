@@ -1,7 +1,9 @@
 import paho.mqtt.client as mqtt
 
 # --- CẤU HÌNH MQTT LOCAL BROKER ---
-MQTT_BROKER = "10.220.54.61"
+# Mosquitto chạy ngay trên máy tính này nên luôn dùng địa chỉ cục bộ,
+# không phụ thuộc máy đang ở mạng WiFi nào. (ESP32 thì cần IP LAN của máy tính.)
+MQTT_BROKER = "127.0.0.1"
 MQTT_PORT = 1883
 MQTT_TOPIC = "vku/levanluc/hethong_phanloai_2026"
 

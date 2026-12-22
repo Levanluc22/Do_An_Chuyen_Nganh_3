@@ -115,7 +115,8 @@
 
     <script>
       // Kết nối tới EMQX Broker qua cổng WebSockets (8084 là cổng bảo mật wss)
-      const client = mqtt.connect("ws://10.220.54.61:9001");
+      // Broker chạy cùng máy với trang này nên lấy luôn địa chỉ đang mở trang
+      const client = mqtt.connect("ws://" + (location.hostname || "127.0.0.1") + ":9001");
       const topic = "vku/levanluc/hethong_phanloai_2026/dash";
 
       client.on("connect", () => {
