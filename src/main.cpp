@@ -203,7 +203,7 @@ void LuongCanhTay6DOF(void *pvParameters) {
     xEventGroupClearBits(xSuKienHeThong, BIT_HANG_A | BIT_HANG_B | BIT_HANG_C | BIT_VAT_PHAT_HIEN);
 
     st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
-    chayBangTai();   // tăng tốc dần, mất THOI_GIAN_TANG_TOC_MS
+    chayBangTai();   // có nhịp khởi động, mất THOI_GIAN_TANG_TOC_MS
 
     // Tổng cộng vẫn đợi 0.5s từ lúc băng tải chạy lại, để hộp vừa gắp ra khỏi tầm nhìn của E18
     vTaskDelay(pdMS_TO_TICKS(KIEM_TRA_LAI_MS - THOI_GIAN_TANG_TOC_MS));
@@ -275,6 +275,8 @@ void setup() {
 
   st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
   chayBangTai();
+  Serial.printf("[BANG TAI] Da ra lenh chay: khoi dong %d/255 trong %d ms, sau do %d/255\n",
+                XUNG_KHOI_DONG, THOI_GIAN_TANG_TOC_MS, TOC_DO_BANG_TAI);
 }
 
 void loop() {

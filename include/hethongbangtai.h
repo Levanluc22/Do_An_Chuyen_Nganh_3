@@ -10,8 +10,9 @@
 
 #define TOC_DO_BANG_TAI 110 // Tốc độ chạy (0 - 255)
 
-// Thời gian tăng tốc dần khi khởi động băng tải (ms), để giảm dòng khởi động của động cơ.
-// chayBangTai() chặn tác vụ gọi nó trong đúng khoảng thời gian này.
+// Nhịp "đá" lúc khởi động: cấp XUNG_KHOI_DONG trong THOI_GIAN_TANG_TOC_MS rồi hạ về
+// TOC_DO_BANG_TAI. chayBangTai() chặn tác vụ gọi nó trong đúng khoảng thời gian này.
+#define XUNG_KHOI_DONG 255
 #define THOI_GIAN_TANG_TOC_MS 200
 
 void initHeThongBangTai();

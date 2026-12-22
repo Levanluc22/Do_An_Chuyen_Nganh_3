@@ -27,10 +27,10 @@ void chayBangTai() {
   digitalWrite(IN1_PIN, LOW);
   digitalWrite(IN2_PIN, HIGH);
 
-  // Tăng tốc dần thay vì cấp ngay toàn bộ: giảm xung dòng khởi động trên L298N và nguồn
-  const int so_buoc = 10;
-  for (int i = 1; i <= so_buoc; i++) {
-    ledcWrite(kenh_PWM, TOC_DO_BANG_TAI * i / so_buoc);
-    vTaskDelay(pdMS_TO_TICKS(THOI_GIAN_TANG_TOC_MS / so_buoc));
-  }
+  // Động cơ đứng yên cần lực lớn hơn lúc đang quay (ma sát nghỉ): cấp mạnh một nhịp ngắn
+  // để băng tải bắt đầu chuyển động, rồi hạ về tốc độ chạy. Đo thực tế 22/12/2026: chỉ cấp
+  // TOC_DO_BANG_TAI từ đầu thì băng tải không tự khởi động được.
+  ledcWrite(kenh_PWM, XUNG_KHOI_DONG);
+  vTaskDelay(pdMS_TO_TICKS(THOI_GIAN_TANG_TOC_MS));
+  ledcWrite(kenh_PWM, TOC_DO_BANG_TAI);
 }
