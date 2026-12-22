@@ -7,6 +7,7 @@
 #include <freertos/event_groups.h>
 #include <freertos/queue.h>
 #include <ArduinoOTA.h>   // Nạp code qua WiFi (OTA)
+#include <esp_wifi.h>     // đặt dải kênh WiFi 1-13
 #include <ESPmDNS.h>      // tìm máy tính theo tên khi IP thay đổi
 #include "hethongbangtai.h"
 #include "RobotArm6DOF.h"
@@ -228,9 +229,40 @@ void setup() {
   pinMode(CHAN_CAM_BIEN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(CHAN_CAM_BIEN), ngatCamBienE18, FALLING);
 
+  // In lý do mỗi lần WiFi bị ngắt/từ chối để chẩn đoán (mã lý do của ESP-IDF)
+  WiFi.onEvent([](WiFiEvent_t su_kien, WiFiEventInfo_t thong_tin) {
+    Serial.printf("\n[WIFI] Bi ngat, ly do %d", (int)thong_tin.wifi_sta_disconnected.reason);
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+
+  WiFi.mode(WIFI_STA);
+  // Mặc định ESP32 chỉ chủ động dò kênh 1-11; hotspot điện thoại hay phát ở kênh 12-13
+  // nên phải khai báo dải kênh 1-13 (hợp lệ tại Việt Nam), nếu không sẽ rất khó thấy mạng.
+  wifi_country_t quoc_gia = {"VN", 1, 13, 20, WIFI_COUNTRY_POLICY_MANUAL};
+  esp_wifi_set_country(&quoc_gia);
+  // Quét một lần để biết ESP32 có thấy mạng không và sóng mạnh yếu thế nào
+  int so_mang = WiFi.scanNetworks();
+  bool thay_mang = false;
+  for (int i = 0; i < so_mang; i++) {
+    if (WiFi.SSID(i) == ssid) {
+      thay_mang = true;
+      Serial.printf("[WIFI] Thay \"%s\": song %d dBm, kenh %d, bao mat %d\n",
+                    ssid, (int)WiFi.RSSI(i), (int)WiFi.channel(i), (int)WiFi.encryptionType(i));
+    }
+  }
+  if (!thay_mang) Serial.printf("[WIFI] KHONG thay mang \"%s\" (quet duoc %d mang)\n", ssid, so_mang);
+  WiFi.scanDelete();
+
   Serial.printf("[WIFI] Dang ket noi \"%s\"", ssid);
-  WiFi.mode(WIFI_STA); WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
+  WiFi.begin(ssid, password);
+  int so_lan_cho = 0;
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500); Serial.print(".");
+    // Lần nối đầu đôi khi bị treo: cứ 10 giây chưa vào được thì ngắt và nối lại từ đầu
+    if (++so_lan_cho % 20 == 0) {
+      Serial.printf("\n[WIFI] Chua vao duoc (trang thai %d), thu lai", (int)WiFi.status());
+      WiFi.disconnect(); delay(200); WiFi.begin(ssid, password);
+    }
+  }
   Serial.println(" OK! IP: " + WiFi.localIP().toString());
   khoiTaoOTA();
 
