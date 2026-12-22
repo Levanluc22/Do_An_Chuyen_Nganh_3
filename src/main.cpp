@@ -7,12 +7,23 @@
 #include <freertos/event_groups.h>
 #include <freertos/queue.h>
 #include <ArduinoOTA.h>   // Nạp code qua WiFi (OTA)
+#include <ESPmDNS.h>      // tìm máy tính theo tên khi IP thay đổi
 #include "hethongbangtai.h"
 #include "RobotArm6DOF.h"
 
-const char* ssid        = "DACN3";
-const char* password    = "12345678";
-const char* mqtt_broker = "10.220.54.61";
+// Tên/mật khẩu WiFi và địa chỉ broker nằm trong include/cau_hinh_mang.h (không đưa lên GitHub).
+// Nếu chưa có file đó thì dùng file mẫu: chép cau_hinh_mang.mau.h thành cau_hinh_mang.h rồi sửa.
+#if __has_include("cau_hinh_mang.h")
+#include "cau_hinh_mang.h"
+#else
+#warning "Chua co include/cau_hinh_mang.h - dang dung gia tri mau, ESP32 se khong vao duoc WiFi"
+#include "cau_hinh_mang.mau.h"
+#endif
+
+const char* ssid        = WIFI_SSID;
+const char* password    = WIFI_MAT_KHAU;
+const char* mqtt_broker = MQTT_BROKER_IP;
+const char* mqtt_ten_may = MQTT_BROKER_TEN_MAY;
 const int   mqtt_port   = 1883;
 const char* topic_phan_loai = "vku/levanluc/hethong_phanloai_2026";
 
@@ -123,7 +134,21 @@ void LuongXuLyMQTT(void *pvParameters) {
   for (;;) {
     if (!client.connected()) {
       Serial.print("[MQTT] Dang ket noi...");
-      while (!client.connect("LeVanLuc_22032004_ESP32_Client")) { vTaskDelay(pdMS_TO_TICKS(1000)); Serial.print("."); }
+      int so_lan_loi = 0;
+      while (!client.connect("LeVanLuc_22032004_ESP32_Client")) {
+        vTaskDelay(pdMS_TO_TICKS(1000)); Serial.print(".");
+        // Sau 3 lần lỗi: máy tính có thể đã đổi IP -> tìm lại theo tên máy qua mDNS
+        if (++so_lan_loi % 3 == 0 && mqtt_ten_may[0] != '\0' && WiFi.status() == WL_CONNECTED) {
+          IPAddress ip = MDNS.queryHost(mqtt_ten_may, 2000);
+          if (ip != IPAddress(0, 0, 0, 0)) {
+            Serial.printf("\n[MQTT] Tim thay %s tai %s\n", mqtt_ten_may, ip.toString().c_str());
+            client.setServer(ip, mqtt_port);
+          } else {
+            Serial.printf("\n[MQTT] Khong ket noi duoc %s, cung khong tim thay may '%s' (trang thai %d)\n",
+                          mqtt_broker, mqtt_ten_may, client.state());
+          }
+        }
+      }
       Serial.println(" OK!");
       client.subscribe(topic_phan_loai);
       can_cap_nhat_web = true; 
@@ -203,6 +228,7 @@ void setup() {
   pinMode(CHAN_CAM_BIEN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(CHAN_CAM_BIEN), ngatCamBienE18, FALLING);
 
+  Serial.printf("[WIFI] Dang ket noi \"%s\"", ssid);
   WiFi.mode(WIFI_STA); WiFi.begin(ssid, password);
   while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
   Serial.println(" OK! IP: " + WiFi.localIP().toString());

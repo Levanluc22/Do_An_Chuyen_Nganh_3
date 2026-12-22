@@ -11,3 +11,6 @@ DATASET_V2/
 tools/__pycache__/
 __pycache__/
 ~$*.docx
+
+# Thong tin WiFi that cua ESP32 (khong dua len GitHub)
+include/cau_hinh_mang.h
