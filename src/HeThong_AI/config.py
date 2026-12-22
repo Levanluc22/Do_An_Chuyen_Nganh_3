@@ -30,6 +30,11 @@ DU_PHONG_PYZBAR = False
 # Thời gian chờ giữa các lần gửi lại CÙNG MỘT loại (giây) để tránh spam
 THOI_GIAN_CHO_GUI = 1.5
 
+# Chỉ số của webcam nhìn xuống băng tải (0 hoặc 1). Windows có thể đổi thứ tự khi
+# cắm/rút webcam; nếu dashboard hiện nhầm camera laptop thì đổi số này.
+# Đo ngày 22/12/2026: 0 = webcam USB, 1 = camera laptop.
+CHI_SO_CAMERA = 0
+
 # Độ phân giải Camera
 CHIEU_RONG_KHUNG = 640
 CHIEU_CAO_KHUNG = 480

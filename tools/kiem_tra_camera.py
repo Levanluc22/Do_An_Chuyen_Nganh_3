@@ -24,7 +24,7 @@ import giai_ma_qr as gm  # noqa: E402
 from ultralytics import YOLO  # noqa: E402
 
 so_giay = float(sys.argv[1]) if len(sys.argv) > 1 else 60
-chi_so = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+chi_so = int(sys.argv[2]) if len(sys.argv) > 2 else ch.CHI_SO_CAMERA
 thu_muc = sys.argv[3] if len(sys.argv) > 3 else "ket_qua_kiem_tra_camera"
 os.makedirs(thu_muc, exist_ok=True)
 

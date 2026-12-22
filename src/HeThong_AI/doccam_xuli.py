@@ -11,12 +11,21 @@ class LuongCamera:
         self.ai = bo_xu_ly_ai
         self.khung_hinh_hien_tai = None
 
-        self.camera = cv2.VideoCapture(1, cv2.CAP_DSHOW)
-        if not self.camera.isOpened():
-            self.camera = cv2.VideoCapture(0)
-            if not self.camera.isOpened():
-                print("[LỖI] Không thể mở Webcam!")
-                exit(1)
+        # Thử camera chính trước, không được thì thử camera còn lại (chỉ số 0/1)
+        for chi_so in (ch.CHI_SO_CAMERA, 1 - ch.CHI_SO_CAMERA):
+            self.camera = cv2.VideoCapture(chi_so, cv2.CAP_DSHOW)
+            if self.camera.isOpened():
+                if chi_so != ch.CHI_SO_CAMERA:
+                    print(
+                        f"[CẢNH BÁO] Không mở được camera {ch.CHI_SO_CAMERA}, "
+                        f"đang dùng camera {chi_so}. Kiểm tra xem có đúng webcam băng tải không!"
+                    )
+                else:
+                    print(f"[CAMERA] Đang dùng camera {chi_so}")
+                break
+        else:
+            print("[LỖI] Không thể mở Webcam!")
+            exit(1)
 
         self.camera.set(cv2.CAP_PROP_FRAME_WIDTH, ch.CHIEU_RONG_KHUNG)
         self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, ch.CHIEU_CAO_KHUNG)
