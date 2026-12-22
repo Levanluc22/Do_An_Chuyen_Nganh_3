@@ -39,7 +39,20 @@ PubSubClient client(espClient);
 #define CHAN_CAM_BIEN        13
 #define CHONG_DOI_MS         200   // chống dội cảm biến E18
 #define CHO_NHAN_MS          500   // chờ nhãn từ PC khi hộp tới cảm biến
-#define MO_KHOA_KHONG_NHAN_MS 1000 // mở khóa sau khi hộp không nhãn đi qua
+#define CHO_HOP_DI_KHOI_MS   5000   // hộp không nhãn: chờ tối đa ngần này cho hộp rời cảm biến
+#define CAM_BIEN_TRONG_MS    100   // cảm biến phải trống liên tục ngần này mới coi là hộp đã đi khỏi
+
+// Cửa sổ "tuổi nhãn" tính theo đồng hồ băng tải (ms băng tải đã chạy từ lúc PC gửi nhãn tới
+// lúc hộp chạm cảm biến). Hộp thật sự mang nhãn đó phải có tuổi nằm trong [MIN, MAX]:
+//   tuổi < MIN  -> nhãn của hộp ĐI SAU (hộp đang ở cảm biến là hộp không đọc được) -> giữ nhãn lại
+//   tuổi > MAX  -> nhãn của hộp đã bị lấy khỏi băng tải / đã trôi qua -> bỏ nhãn
+// Đặt 0 = tắt kiểm tra (hành vi cũ). Phải ĐO trên băng tải thật rồi mới đặt, xem topic .../nhatky.
+//
+// Đo ngày 22/12/2026 ở tốc độ 170/255: 12 lần gắp đúng hộp có tuổi 1202-1879 ms (trung bình ~1490);
+// 5 lần gắp nhầm (hộp mang nhãn vẫn còn trong khung hình camera) có tuổi 0-741 ms.
+// Đổi TOC_DO_BANG_TAI hoặc dời camera/cảm biến thì phải đo lại.
+#define TUOI_NHAN_MIN_MS     1000
+#define TUOI_NHAN_MAX_MS     2500
 #define KIEM_TRA_LAI_MS      500   // sau khi băng tải chạy lại, chờ rồi xem hộp kế tiếp
 
 int dem_A = 0, dem_B = 0, dem_C = 0;
@@ -54,7 +67,22 @@ volatile bool can_cap_nhat_web = false;
 volatile bool dang_gap_hang = false;
 volatile unsigned long thoi_gian_ngat_cuoi = 0;
 
+// Một nhãn trong hàng đợi: loại hàng + số đọc đồng hồ băng tải lúc nhãn tới ESP32
+// và hoành độ tâm mã QR trong ảnh lúc PC gửi (-1 nếu PC không gửi kèm)
+struct NhanHang { char loai; int16_t x; uint32_t moc; };
+
 QueueHandle_t xQueueHangHoa;
+QueueHandle_t xQueueNhatKy;      // dòng nhật ký chờ tác vụ MQTT gửi đi (PubSubClient không an toàn đa luồng)
+#define DAI_NHAT_KY 96
+
+void ghiNhatKy(const char* dinh_dang, ...) {
+  char dong[DAI_NHAT_KY];
+  va_list ds; va_start(ds, dinh_dang);
+  vsnprintf(dong, sizeof(dong), dinh_dang, ds);
+  va_end(ds);
+  Serial.print("[NHAT KY] "); Serial.println(dong);
+  xQueueSend(xQueueNhatKy, dong, 0);
+}
 static EventGroupHandle_t xSuKienHeThong = NULL;
 
 #define BIT_HANG_A          (1 << 0)  
@@ -116,6 +144,18 @@ void callback(char* topic, byte* payload, unsigned int length) {
   while (length > 0 && isspace(payload[length - 1])) length--;
   while (length > 0 && isspace(payload[0])) { payload++; length--; }
 
+  // Dạng mới "QR_A,412": tách phần ",x" (hoành độ tâm mã QR) ra trước
+  int x_anh = -1;
+  for (unsigned int i = 0; i < length; i++) {
+    if (payload[i] == ',') {
+      char so[8] = {0};
+      unsigned int n = length - i - 1;
+      if (n > 0 && n < sizeof(so)) { memcpy(so, payload + i + 1, n); x_anh = atoi(so); }
+      length = i;
+      break;
+    }
+  }
+
   char loai_hang_moi = '\0';
   bool co_tien_to = (length == 4 && memcmp(payload, "QR_", 3) == 0);
   if (length == 1 || co_tien_to) {
@@ -125,7 +165,8 @@ void callback(char* topic, byte* payload, unsigned int length) {
 
   if (loai_hang_moi != '\0') {
     Serial.print("=> AI Da day vao Hang Doi: "); Serial.println(loai_hang_moi);
-    xQueueSend(xQueueHangHoa, &loai_hang_moi, 0); 
+    NhanHang nhan = { loai_hang_moi, (int16_t)x_anh, dongHoBangTai() };
+    xQueueSend(xQueueHangHoa, &nhan, 0);
     st_cam_bien = "ĐÃ LƯU HÀNG ĐỢI";
     can_cap_nhat_web = true;
   }
@@ -156,6 +197,10 @@ void LuongXuLyMQTT(void *pvParameters) {
     }
     client.loop(); 
     if (can_cap_nhat_web) { guiDuLieuGiaoDien(); can_cap_nhat_web = false; }
+    char dong[DAI_NHAT_KY];
+    while (client.connected() && xQueueReceive(xQueueNhatKy, dong, 0) == pdPASS) {
+      client.publish("vku/levanluc/hethong_phanloai_2026/nhatky", dong);
+    }
     vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
@@ -167,15 +212,42 @@ void LuongLogicHeThong(void *pvParameters) {
     if (bits & BIT_VAT_PHAT_HIEN) {
       dang_gap_hang = true; // khóa cảm biến để tránh chớp tắt khi gắp hàng
 
-      char loai_hang_can_gap;
-      
-      // -------------------------------------------------------------
-      // BÍ QUYẾT BÙ TRỄ MẠNG (Tạm dừng tối đa 500ms để chờ lệnh MQTT tới)
-      // -------------------------------------------------------------
-      if (xQueueReceive(xQueueHangHoa, &loai_hang_can_gap, pdMS_TO_TICKS(CHO_NHAN_MS)) == pdPASS) {
+      // Tìm nhãn thuộc về đúng hộp đang đứng ở cảm biến.
+      // Chờ tối đa CHO_NHAN_MS để bù trễ mạng (nhãn MQTT có thể tới sau hộp một chút).
+      NhanHang nhan;
+      bool co_nhan = false;
+      const char* ly_do = "khong co nhan";
+      uint32_t tuoi = 0;
+      TickType_t han_cho = xTaskGetTickCount() + pdMS_TO_TICKS(CHO_NHAN_MS);
+      for (;;) {
+        TickType_t bay_gio = xTaskGetTickCount();
+        TickType_t con_lai = ((int32_t)(han_cho - bay_gio) > 0) ? (han_cho - bay_gio) : 0;
+        if (xQueuePeek(xQueueHangHoa, &nhan, con_lai) != pdPASS) break;   // hàng đợi rỗng
+
+        tuoi = dongHoBangTai() - nhan.moc;
+        if (TUOI_NHAN_MAX_MS > 0 && tuoi > TUOI_NHAN_MAX_MS) {
+          // Nhãn quá cũ: hộp mang nhãn này không còn trên đường tới cảm biến -> bỏ, xét nhãn kế
+          xQueueReceive(xQueueHangHoa, &nhan, 0);
+          ghiNhatKy("{\"sk\":\"BO_NHAN_CU\",\"loai\":\"%c\",\"tuoi\":%u,\"x\":%d}", nhan.loai, (unsigned)tuoi, (int)nhan.x);
+          continue;
+        }
+        if (TUOI_NHAN_MIN_MS > 0 && tuoi < TUOI_NHAN_MIN_MS) {
+          // Nhãn quá mới: nó thuộc hộp đi SAU. Hộp đang ở cảm biến là hộp camera không đọc được.
+          // Để nguyên nhãn trong hàng đợi cho hộp sau, cho hộp này trôi qua.
+          ly_do = "nhan cua hop phia sau";
+          break;
+        }
+        xQueueReceive(xQueueHangHoa, &nhan, 0);
+        co_nhan = true;
+        break;
+      }
+
+      if (co_nhan) {
+        char loai_hang_can_gap = nhan.loai;
         Serial.print("[LOGIC] VAT DEN! Goi canh tay gap loai: "); Serial.println(loai_hang_can_gap);
         dungBangTai(); st_bang_tai = "DỪNG"; can_cap_nhat_web = true;
-        
+        ghiNhatKy("{\"sk\":\"GAP\",\"loai\":\"%c\",\"tuoi\":%u,\"x\":%d}", loai_hang_can_gap, (unsigned)tuoi, (int)nhan.x);
+
         if (loai_hang_can_gap == 'A') xEventGroupSetBits(xSuKienHeThong, BIT_HANG_A);
         else if (loai_hang_can_gap == 'B') xEventGroupSetBits(xSuKienHeThong, BIT_HANG_B);
         else if (loai_hang_can_gap == 'C') xEventGroupSetBits(xSuKienHeThong, BIT_HANG_C);
@@ -183,8 +255,21 @@ void LuongLogicHeThong(void *pvParameters) {
         xTaskNotifyGive(TaskCanhTayHandle);
       } else {
         Serial.println("[LOGIC] Hang rỗng/Khong co QR -> CHO TROI VÀO THUNG RAC!");
-        vTaskDelay(pdMS_TO_TICKS(MO_KHOA_KHONG_NHAN_MS));
-        dang_gap_hang = false; 
+        ghiNhatKy("{\"sk\":\"TROI\",\"ly_do\":\"%s\",\"tuoi\":%u}", ly_do, (unsigned)tuoi);
+
+        // Chờ chính hộp này rời khỏi cảm biến rồi mở khóa ngay, để bắt được hộp đi sát phía sau
+        // (trước đây khóa cứng 1 giây nên hộp sau có thể lọt qua mà không được nhận).
+        uint32_t bat_dau = millis(), moc_trong = 0;
+        while (millis() - bat_dau < CHO_HOP_DI_KHOI_MS) {
+          if (digitalRead(CHAN_CAM_BIEN) == HIGH) {
+            if (moc_trong == 0) moc_trong = millis();
+            if (millis() - moc_trong >= CAM_BIEN_TRONG_MS) break;
+          } else {
+            moc_trong = 0;
+          }
+          vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        dang_gap_hang = false;
       }
     }
   }
@@ -222,7 +307,8 @@ void setup() {
   Serial.begin(115200); delay(1000);
   Serial.println("\n[SYS] Khoi dong he thong...");
 
-  xQueueHangHoa = xQueueCreate(10, sizeof(char)); 
+  xQueueHangHoa = xQueueCreate(10, sizeof(NhanHang));
+  xQueueNhatKy  = xQueueCreate(8, DAI_NHAT_KY);
   xSuKienHeThong = xEventGroupCreate();
   
   initHeThongBangTai(); initRobotArm6DOF();
@@ -269,8 +355,8 @@ void setup() {
   client.setServer(mqtt_broker, mqtt_port);
   client.setCallback(callback);
 
-  xTaskCreatePinnedToCore(LuongXuLyMQTT,    "Task_MQTT",  3072, NULL, 1, NULL,               0);
-  xTaskCreatePinnedToCore(LuongLogicHeThong,"Task_Logic", 3072, NULL, 3, NULL,               1);
+  xTaskCreatePinnedToCore(LuongXuLyMQTT,    "Task_MQTT",  4096, NULL, 1, NULL,               0);
+  xTaskCreatePinnedToCore(LuongLogicHeThong,"Task_Logic", 4096, NULL, 3, NULL,               1);
   xTaskCreatePinnedToCore(LuongCanhTay6DOF, "Task_Arm",   4096, NULL, 2, &TaskCanhTayHandle, 1);
 
   st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;

@@ -20,5 +20,6 @@
 void initHeThongBangTai();
 void chayBangTai();
 void dungBangTai();
+uint32_t dongHoBangTai();   // tổng số ms băng tải đã chạy (đứng yên thì không tăng)
 
 #endif

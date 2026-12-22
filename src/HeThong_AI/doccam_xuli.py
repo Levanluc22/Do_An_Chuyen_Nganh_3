@@ -19,6 +19,9 @@ class LuongCamera:
         self.phieu_bau = {"QR_A": 0, "QR_B": 0, "QR_C": 0}
         self.khoa_gui_lenh = False
         self.thoi_gian_nhin_thay_cuoi = time.time()
+        # Hoành độ tâm mã QR (pixel) ở lần đọc được gần nhất: gửi kèm nhãn để ESP32 biết
+        # hộp đang ở đâu trong khung hình lúc nhãn được phát đi.
+        self.x_tam_doc_cuoi = -1
 
         self.dang_chay = True
         self.luong = threading.Thread(target=self.cap_nhat_lien_tuc)
@@ -103,6 +106,7 @@ class LuongCamera:
                         nhan_doc_duoc = giai_ma(vung_qr_crop)
 
                         if nhan_doc_duoc != "":
+                            self.x_tam_doc_cuoi = (x1 + x2) // 2
                             cv2.putText(
                                 khung_hinh,
                                 f"QR OK: {nhan_doc_duoc}",
@@ -128,7 +132,8 @@ class LuongCamera:
                         f"[AI+SCAN] >>> Đang đẩy lệnh xuống Hàng Đợi (Queue) của ESP32...\n"
                     )
 
-                    gui_lenh_dieu_khien(nhan_win)
+                    # Dạng "QR_A,412": nhãn + hoành độ tâm mã QR. ESP32 vẫn nhận dạng "QR_A" cũ.
+                    gui_lenh_dieu_khien(f"{nhan_win},{self.x_tam_doc_cuoi}")
                     self.khoa_gui_lenh = True
 
             thoi_gian_hien_tai = time.time()
