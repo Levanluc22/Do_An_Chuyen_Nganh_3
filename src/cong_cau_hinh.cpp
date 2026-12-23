@@ -22,9 +22,19 @@
 
 #define THOI_GIAN_THU_NOI_MS   10000   // mỗi lần thử vào WiFi kéo dài tối đa ngần này
 #define NGHI_GIUA_HAI_LAN_MS   15000   // nghỉ giữa hai lần thử (lúc thử, mạng AP bị chập chờn)
-#define NGHI_KHI_CO_KHACH_MS   60000   // đang có máy vào mạng AP thì thử thưa hơn để trang web ổn định
+#define NGHI_KHI_CO_KHACH_MS   30000   // đang có máy vào mạng AP thì thử thưa hơn để trang web ổn định
 
 CauHinhMang cau_hinh;
+
+// Các mạng WiFi đã lưu (WiFi nhà, hotspot điện thoại...). Mỗi mạng có IP máy tính chạy MQTT riêng
+// vì máy tính nhận IP khác nhau ở mỗi mạng. Mạng "ưu tiên" được chọn trước nếu đang có sóng;
+// không thấy nó thì ESP32 tự vào mạng đã lưu khác có sóng mạnh nhất.
+#define SO_MANG_TOI_DA 5
+struct MangLuu { char ssid[33]; char mk[65]; char mqtt[40]; };
+static MangLuu ds_mang[SO_MANG_TOI_DA];
+static int so_mang = 0;
+static int uu_tien = 0;
+static int song_mang[SO_MANG_TOI_DA];   // dBm ở lần quét gần nhất, 0 = không thấy
 
 static WebServer may_chu(80);
 static Preferences bo_nho;
@@ -38,25 +48,53 @@ static int ly_do_ngat_cuoi = 0;
 
 static bool nap_bi_tu_choi = false;    // phiên nạp firmware hiện tại không hợp lệ
 static const char* loi_nap = "";
+static bool can_chuyen_mang = false;   // người dùng vừa đổi mạng trên trang web
 static uint32_t moc_khoi_dong_lai = 0; // khác 0: khởi động lại khi millis() vượt mốc này
 
 // ------------------------------------------------------------------ cấu hình trong flash
-static void docCauHinh() {
-  bo_nho.begin("mang", false);   // mở ghi được để lần đầu tự tạo vùng nhớ
-  strlcpy(cau_hinh.ssid,         bo_nho.getString("ssid", WIFI_SSID).c_str(),            sizeof(cau_hinh.ssid));
-  strlcpy(cau_hinh.mat_khau,     bo_nho.getString("mk",   WIFI_MAT_KHAU).c_str(),        sizeof(cau_hinh.mat_khau));
-  strlcpy(cau_hinh.mqtt_ip,      bo_nho.getString("mqtt", MQTT_BROKER_IP).c_str(),       sizeof(cau_hinh.mqtt_ip));
-  strlcpy(cau_hinh.mqtt_ten_may, bo_nho.getString("may",  MQTT_BROKER_TEN_MAY).c_str(),  sizeof(cau_hinh.mqtt_ten_may));
-  bo_nho.end();
+static void apDungMang(int i) {
+  strlcpy(cau_hinh.ssid,     ds_mang[i].ssid, sizeof(cau_hinh.ssid));
+  strlcpy(cau_hinh.mat_khau, ds_mang[i].mk,   sizeof(cau_hinh.mat_khau));
+  strlcpy(cau_hinh.mqtt_ip,  ds_mang[i].mqtt, sizeof(cau_hinh.mqtt_ip));
 }
 
 static void luuCauHinh() {
-  bo_nho.begin("mang", false);
-  bo_nho.putString("ssid", cau_hinh.ssid);
-  bo_nho.putString("mk",   cau_hinh.mat_khau);
-  bo_nho.putString("mqtt", cau_hinh.mqtt_ip);
-  bo_nho.putString("may",  cau_hinh.mqtt_ten_may);
+  char khoa[8];
+  bo_nho.begin("mang2", false);
+  bo_nho.putInt("n", so_mang);
+  bo_nho.putInt("ut", uu_tien);
+  bo_nho.putString("may", cau_hinh.mqtt_ten_may);
+  for (int i = 0; i < so_mang; i++) {
+    snprintf(khoa, sizeof(khoa), "s%d", i); bo_nho.putString(khoa, ds_mang[i].ssid);
+    snprintf(khoa, sizeof(khoa), "p%d", i); bo_nho.putString(khoa, ds_mang[i].mk);
+    snprintf(khoa, sizeof(khoa), "m%d", i); bo_nho.putString(khoa, ds_mang[i].mqtt);
+  }
   bo_nho.end();
+}
+
+static void docCauHinh() {
+  char khoa[8];
+  bo_nho.begin("mang2", false);
+  so_mang = constrain(bo_nho.getInt("n", 0), 0, SO_MANG_TOI_DA);
+  uu_tien = bo_nho.getInt("ut", 0);
+  strlcpy(cau_hinh.mqtt_ten_may, bo_nho.getString("may", MQTT_BROKER_TEN_MAY).c_str(), sizeof(cau_hinh.mqtt_ten_may));
+  for (int i = 0; i < so_mang; i++) {
+    snprintf(khoa, sizeof(khoa), "s%d", i); strlcpy(ds_mang[i].ssid, bo_nho.getString(khoa, "").c_str(), sizeof(ds_mang[i].ssid));
+    snprintf(khoa, sizeof(khoa), "p%d", i); strlcpy(ds_mang[i].mk,   bo_nho.getString(khoa, "").c_str(), sizeof(ds_mang[i].mk));
+    snprintf(khoa, sizeof(khoa), "m%d", i); strlcpy(ds_mang[i].mqtt, bo_nho.getString(khoa, "").c_str(), sizeof(ds_mang[i].mqtt));
+  }
+  bo_nho.end();
+
+  if (so_mang == 0) {
+    // Chưa lưu mạng nào: lấy mạng khai báo trong cau_hinh_mang.h làm mạng đầu tiên
+    strlcpy(ds_mang[0].ssid, WIFI_SSID,      sizeof(ds_mang[0].ssid));
+    strlcpy(ds_mang[0].mk,   WIFI_MAT_KHAU,  sizeof(ds_mang[0].mk));
+    strlcpy(ds_mang[0].mqtt, MQTT_BROKER_IP, sizeof(ds_mang[0].mqtt));
+    so_mang = 1; uu_tien = 0;
+    luuCauHinh();
+  }
+  if (uu_tien < 0 || uu_tien >= so_mang) uu_tien = 0;
+  apDungMang(uu_tien);
 }
 
 // ------------------------------------------------------------------ tiện ích
@@ -111,18 +149,23 @@ progress{width:100%;height:18px;margin-top:10px}small{color:#555;display:block;m
 
 <section><h2>Trạng thái</h2><table id="tt"><tr><td>Đang tải…</td></tr></table></section>
 
-<section><h2>Kết nối WiFi</h2>
-<form id="fw" method="post" action="/luu">
+<section><h2>Mạng đã lưu</h2><div id="ds">Đang tải…</div>
+<small>ESP32 vào mạng <b>ưu tiên</b> nếu thấy sóng; không thấy thì tự vào mạng đã lưu khác.
+Bấm "Dùng" để chuyển ngay (ví dụ từ WiFi nhà sang hotspot).</small></section>
+
+<section><h2>Thêm / sửa mạng</h2>
+<form id="fw">
 <label>Mạng tìm thấy quanh đây</label>
-<select id="ds"><option value="">(bấm "Quét mạng")</option></select>
+<select id="quanh"><option value="">(bấm "Quét mạng")</option></select>
 <button type="button" class="phu" id="quet">Quét mạng</button>
 <label>Tên WiFi</label><input name="ssid" id="ssid" maxlength="32" required>
-<label>Mật khẩu WiFi (để trống = giữ mật khẩu cũ nếu không đổi tên mạng)</label>
-<input name="mk" type="password" maxlength="64" autocomplete="off">
-<label>IP máy tính chạy MQTT (Mosquitto)</label><input name="mqtt" id="mqtt" maxlength="39" required>
+<label>Mật khẩu WiFi (sửa mạng đã lưu: để trống = giữ mật khẩu cũ)</label>
+<input name="mk" id="mk" type="password" maxlength="64" autocomplete="off">
+<label>IP máy tính chạy MQTT (Mosquitto) trong mạng này</label><input name="mqtt" id="mqtt" maxlength="39" required>
 <label>Tên máy tính (tìm lại qua mDNS khi IP đổi, có thể để trống)</label><input name="may" id="may" maxlength="39">
-<button type="submit">Lưu và khởi động lại</button>
-<small>ESP32 chỉ bắt được WiFi 2,4 GHz. Sau khi lưu, ESP32 khởi động lại (mất khoảng 10 giây).</small>
+<button type="submit">Lưu và dùng mạng này</button>
+<div id="kqw"></div>
+<small>ESP32 chỉ bắt được WiFi 2,4 GHz. Lưu xong ESP32 chuyển mạng ngay, không khởi động lại.</small>
 </form></section>
 
 <section><h2>Nạp firmware</h2>
@@ -134,26 +177,37 @@ progress{width:100%;height:18px;margin-top:10px}small{color:#555;display:block;m
 Băng tải dừng khi bắt đầu nạp; nạp xong ESP32 tự khởi động lại. Nạp lỗi thì firmware cũ vẫn còn.</small>
 </section>
 </main><script>
-const $=i=>document.getElementById(i);let daDien=false;
+const $=i=>document.getElementById(i);let daDien=false,D=null;
 function h(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-async function tt(){try{const d=await(await fetch('/trangthai')).json();
-if(!daDien){$('ssid').value=d.ssid;$('mqtt').value=d.mqtt_ip;$('may').value=d.may;daDien=true}
+async function gui(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b});return[r.ok,await r.text()]}
+async function tt(){try{const d=await(await fetch('/trangthai')).json();D=d;
+if(!daDien){$('may').value=d.may;daDien=true}
 const w=d.wifi?'<span class=ok>Đã vào "'+h(d.ssid)+'"</span> – '+d.ip+' ('+d.rssi+' dBm, kênh '+d.kenh+')'
-:'<span class=loi>Chưa vào được "'+h(d.ssid)+'"</span>'+(d.ly_do?' (mã lỗi '+d.ly_do+')':'');
+:'<span class=loi>Chưa vào mạng nào</span> (đang thử "'+h(d.ssid)+'"'+(d.ly_do?', mã lỗi '+d.ly_do:'')+')';
 $('tt').innerHTML='<tr><td>WiFi</td><td>'+w+'</td></tr>'
 +'<tr><td>MQTT</td><td>'+(d.mqtt?'<span class=ok>Đã kết nối</span>':'<span class=loi>Chưa kết nối</span>')+' – '+h(d.mqtt_ip)+'</td></tr>'
 +'<tr><td>Băng tải</td><td>'+h(d.bt)+'</td></tr><tr><td>Cánh tay</td><td>'+h(d.ct)+'</td></tr>'
 +'<tr><td>Đã gắp</td><td>A: '+d.A+' · B: '+d.B+' · C: '+d.C+'</td></tr>'
 +'<tr><td>Mạng của ESP32</td><td>'+h(d.ap)+' – 192.168.4.1 ('+d.khach+' máy đang vào)</td></tr>'
 +'<tr><td>Firmware</td><td>biên dịch '+h(d.ban)+'</td></tr>'
-+'<tr><td>Đã chạy</td><td>'+Math.floor(d.chay/60)+' phút '+(d.chay%60)+' giây</td></tr>'}catch(e){}}
++'<tr><td>Đã chạy</td><td>'+Math.floor(d.chay/60)+' phút '+(d.chay%60)+' giây</td></tr>';
+$('ds').innerHTML='<table>'+d.ds.map((m,i)=>'<tr><td style="width:auto"><b>'+h(m.ssid)+'</b>'+(i==d.ut?' <span class=ok>(ưu tiên)</span>':'')
++'<br><small>MQTT '+h(m.mqtt)+(d.wifi&&d.ssid==m.ssid?' · đang dùng':m.rssi?' · sóng '+m.rssi+' dBm':' · chưa thấy sóng')+'</small></td>'
++'<td style="width:150px;text-align:right"><button style="width:auto;margin:2px;padding:8px 10px" onclick="chon('+i+')">Dùng</button>'
++'<button class=phu style="width:auto;margin:2px;padding:8px 10px" onclick="sua('+i+')">Sửa</button>'
++'<button class=phu style="width:auto;margin:2px;padding:8px 10px" onclick="xoa('+i+')">Xóa</button></td></tr>').join('')+'</table>'}catch(e){}}
 tt();setInterval(tt,3000);
+async function chon(i){const[,t]=await gui('/chon','i='+i);$('kqw').textContent=t;tt()}
+function sua(i){$('ssid').value=D.ds[i].ssid;$('mqtt').value=D.ds[i].mqtt;$('mk').value='';$('ssid').scrollIntoView()}
+async function xoa(i){if(!confirm('Xóa mạng "'+D.ds[i].ssid+'"?'))return;const[,t]=await gui('/xoa','i='+i);$('kqw').textContent=t;tt()}
+$('fw').onsubmit=async e=>{e.preventDefault();const[ok,t]=await gui('/luu',new URLSearchParams(new FormData($('fw'))).toString());
+$('kqw').innerHTML='<span class='+(ok?'ok':'loi')+'>'+h(t)+'</span>';if(ok)$('mk').value='';tt()};
 $('quet').onclick=async()=>{const b=$('quet');b.disabled=true;b.textContent='Đang quét (khoảng 5 giây)…';
 try{const a=await(await fetch('/quet')).json();
-$('ds').innerHTML='<option value="">— chọn mạng ('+a.length+') —</option>'+a.map(m=>'<option value="'+h(m.ssid)+'">'+h(m.ssid)+' ('+m.rssi+' dBm'+(m.khoa?', có mật khẩu':'')+')</option>').join('')}
-catch(e){$('ds').innerHTML='<option value="">Quét lỗi, thử lại</option>'}
+$('quanh').innerHTML='<option value="">— chọn mạng ('+a.length+') —</option>'+a.map(m=>'<option value="'+h(m.ssid)+'">'+h(m.ssid)+' ('+m.rssi+' dBm'+(m.khoa?', có mật khẩu':'')+')</option>').join('')}
+catch(e){$('quanh').innerHTML='<option value="">Quét lỗi, thử lại</option>'}
 b.disabled=false;b.textContent='Quét mạng'};
-$('ds').onchange=()=>{if($('ds').value)$('ssid').value=$('ds').value};
+$('quanh').onchange=()=>{if($('quanh').value)$('ssid').value=$('quanh').value};
 $('nap').onclick=()=>{const f=$('tep').files[0];if(!f){$('kq').innerHTML='<span class=loi>Chưa chọn tệp .bin</span>';return}
 const x=new XMLHttpRequest(),fd=new FormData();fd.append('firmware',f,f.name);
 $('td').hidden=false;$('nap').disabled=true;$('kq').textContent='Đang gửi…';
@@ -187,6 +241,16 @@ static void trangTrangThai() {
   j += ",\"khach\":";    j += (int)WiFi.softAPgetStationNum();
   j += ",\"ban\":\"" __DATE__ " " __TIME__ "\"";
   j += ",\"chay\":";     j += (uint32_t)(millis() / 1000);
+  j += ",\"ut\":";      j += uu_tien;
+  j += ",\"ds\":[";
+  for (int i = 0; i < so_mang; i++) {
+    if (i) j += ",";
+    j += "{\"ssid\":\""; j += thoatJson(ds_mang[i].ssid);
+    j += "\",\"mqtt\":\""; j += thoatJson(ds_mang[i].mqtt);
+    j += "\",\"rssi\":";  j += song_mang[i];
+    j += "}";
+  }
+  j += "]";
   if (he_thong[0]) { j += ","; j += he_thong; }
   j += "}";
   may_chu.send(200, "application/json; charset=utf-8", j);
@@ -217,6 +281,12 @@ static void trangQuet() {
   may_chu.send(200, "application/json; charset=utf-8", j);
 }
 
+// Bỏ kết nối hiện tại và chọn lại mạng ngay (sau khi trả lời xong trình duyệt)
+static void chuyenMang() {
+  apDungMang(uu_tien);
+  can_chuyen_mang = true;
+}
+
 static void trangLuu() {
   if (!kiemTraQuyen()) return;
   String ten = may_chu.arg("ssid"), mk = may_chu.arg("mk"), mqtt = may_chu.arg("mqtt"), may = may_chu.arg("may");
@@ -225,19 +295,53 @@ static void trangLuu() {
     may_chu.send(400, "text/plain; charset=utf-8", "Thông tin không hợp lệ (tên WiFi tối đa 32 ký tự, mật khẩu tối đa 64).");
     return;
   }
-  bool doi_mang = (ten != cau_hinh.ssid);
-  if (mk.length() > 0 || doi_mang) strlcpy(cau_hinh.mat_khau, mk.c_str(), sizeof(cau_hinh.mat_khau));
-  strlcpy(cau_hinh.ssid,         ten.c_str(),  sizeof(cau_hinh.ssid));
-  strlcpy(cau_hinh.mqtt_ip,      mqtt.c_str(), sizeof(cau_hinh.mqtt_ip));
-  strlcpy(cau_hinh.mqtt_ten_may, may.c_str(),  sizeof(cau_hinh.mqtt_ten_may));
+  int vi_tri = -1;
+  for (int i = 0; i < so_mang; i++) if (ten == ds_mang[i].ssid) vi_tri = i;
+  if (vi_tri < 0) {
+    if (so_mang >= SO_MANG_TOI_DA) {
+      may_chu.send(400, "text/plain; charset=utf-8", "Đã lưu đủ 5 mạng. Hãy xóa bớt một mạng trước.");
+      return;
+    }
+    vi_tri = so_mang++;
+    strlcpy(ds_mang[vi_tri].ssid, ten.c_str(), sizeof(ds_mang[vi_tri].ssid));
+    strlcpy(ds_mang[vi_tri].mk,   mk.c_str(),  sizeof(ds_mang[vi_tri].mk));
+    song_mang[vi_tri] = 0;
+  } else if (mk.length() > 0) {
+    strlcpy(ds_mang[vi_tri].mk, mk.c_str(), sizeof(ds_mang[vi_tri].mk));
+  }
+  strlcpy(ds_mang[vi_tri].mqtt, mqtt.c_str(), sizeof(ds_mang[vi_tri].mqtt));
+  strlcpy(cau_hinh.mqtt_ten_may, may.c_str(), sizeof(cau_hinh.mqtt_ten_may));
+  uu_tien = vi_tri;
   luuCauHinh();
-  Serial.printf("[CONG] Da luu cau hinh moi: WiFi \"%s\", MQTT %s -> khoi dong lai\n", cau_hinh.ssid, cau_hinh.mqtt_ip);
-  may_chu.send(200, "text/html; charset=utf-8",
-    "<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-    "<body style='font-family:system-ui;padding:20px'><h3>Đã lưu.</h3><p>ESP32 đang khởi động lại và sẽ thử vào WiFi mới. "
-    "Trang này tự mở lại sau 15 giây (nếu điện thoại/máy tính còn ở trong mạng của ESP32).</p>"
-    "<script>setTimeout(()=>location.href='/',15000)</script>");
-  henKhoiDongLai(1500);
+  Serial.printf("[CONG] Da luu mang \"%s\" (MQTT %s) va dat lam uu tien\n", ds_mang[vi_tri].ssid, ds_mang[vi_tri].mqtt);
+  may_chu.send(200, "text/plain; charset=utf-8", String("Đã lưu. ESP32 đang chuyển sang \"") + ten + "\" (khoảng 10 giây).");
+  chuyenMang();
+}
+
+static void trangChon() {
+  if (!kiemTraQuyen()) return;
+  int i = may_chu.arg("i").toInt();
+  if (!may_chu.hasArg("i") || i < 0 || i >= so_mang) { may_chu.send(400, "text/plain; charset=utf-8", "Không có mạng này."); return; }
+  uu_tien = i;
+  luuCauHinh();
+  Serial.printf("[CONG] Chuyen sang mang \"%s\"\n", ds_mang[i].ssid);
+  may_chu.send(200, "text/plain; charset=utf-8", String("ESP32 đang chuyển sang \"") + ds_mang[i].ssid + "\" (khoảng 10 giây).");
+  chuyenMang();
+}
+
+static void trangXoa() {
+  if (!kiemTraQuyen()) return;
+  int i = may_chu.arg("i").toInt();
+  if (!may_chu.hasArg("i") || i < 0 || i >= so_mang) { may_chu.send(400, "text/plain; charset=utf-8", "Không có mạng này."); return; }
+  if (so_mang <= 1) { may_chu.send(400, "text/plain; charset=utf-8", "Phải giữ lại ít nhất một mạng."); return; }
+  bool dang_dung = (strcmp(ds_mang[i].ssid, cau_hinh.ssid) == 0);
+  String ten = ds_mang[i].ssid;
+  for (int k = i; k < so_mang - 1; k++) { ds_mang[k] = ds_mang[k + 1]; song_mang[k] = song_mang[k + 1]; }
+  so_mang--;
+  if (uu_tien == i) uu_tien = 0; else if (uu_tien > i) uu_tien--;
+  luuCauHinh();
+  may_chu.send(200, "text/plain; charset=utf-8", String("Đã xóa mạng \"") + ten + "\".");
+  if (dang_dung) chuyenMang();
 }
 
 // Nhận từng khối của tệp firmware
@@ -304,6 +408,8 @@ void khoiTaoCongCauHinh(void (*dung_an_toan)(), void (*ghi_trang_thai)(char*, si
   may_chu.on("/trangthai", HTTP_GET, trangTrangThai);
   may_chu.on("/quet", HTTP_GET, trangQuet);
   may_chu.on("/luu", HTTP_POST, trangLuu);
+  may_chu.on("/chon", HTTP_POST, trangChon);
+  may_chu.on("/xoa", HTTP_POST, trangXoa);
   may_chu.on("/nap", HTTP_POST, ketThucNap, nhanFirmware);
   may_chu.onNotFound([]() { may_chu.sendHeader("Location", "/"); may_chu.send(302, "text/plain", ""); });
   may_chu.begin();
@@ -313,8 +419,34 @@ void khoiTaoCongCauHinh(void (*dung_an_toan)(), void (*ghi_trang_thai)(char*, si
 
 bool wifiDaVao() { return tt_wifi == DA_NOI; }
 
+// Quét rồi chọn mạng đã lưu để vào: mạng ưu tiên nếu thấy sóng, không thì mạng đã lưu mạnh nhất.
+// Trả về chỉ số mạng, -1 nếu không thấy mạng đã lưu nào, -2 nếu quét lỗi. Lệnh quét chặn khoảng 2-5 giây.
+static int chonMangDeVao() {
+  int n = WiFi.scanNetworks();
+  if (n < 0) return -2;            // lệnh quét bị từ chối (WiFi đang bận) -> thử lại ngay sau
+  int tot_nhat = -1;
+  for (int j = 0; j < so_mang; j++) {
+    song_mang[j] = 0;
+    for (int i = 0; i < n; i++) {
+      if (WiFi.SSID(i) == ds_mang[j].ssid && (song_mang[j] == 0 || WiFi.RSSI(i) > song_mang[j])) song_mang[j] = WiFi.RSSI(i);
+    }
+    if (song_mang[j] != 0 && (tot_nhat < 0 || song_mang[j] > song_mang[tot_nhat])) tot_nhat = j;
+  }
+  WiFi.scanDelete();
+  if (song_mang[uu_tien] != 0) return uu_tien;
+  return tot_nhat;
+}
+
 static void xuLyWiFi() {
   uint32_t bay_gio = millis();
+
+  if (can_chuyen_mang) {           // đổi mạng theo yêu cầu từ trang web
+    can_chuyen_mang = false;
+    if (tt_wifi != CHO_THU) { WiFi.disconnect(); delay(300); }
+    tt_wifi = CHO_THU; moc_wifi = millis() + 500;
+    return;
+  }
+
   bool vao = (WiFi.status() == WL_CONNECTED);
 
   if (vao) {
@@ -332,24 +464,34 @@ static void xuLyWiFi() {
     return;
   }
 
+  bool co_khach = WiFi.softAPgetStationNum() > 0;
+  uint32_t nghi = co_khach ? NGHI_KHI_CO_KHACH_MS : NGHI_GIUA_HAI_LAN_MS;
+
   if (tt_wifi == DANG_NOI) {
     if (bay_gio - moc_wifi > THOI_GIAN_THU_NOI_MS) {
       // Ngừng hẳn rồi nghỉ: trong lúc dò tìm, mạng AP của ESP32 bị chập chờn
       WiFi.disconnect();
-      bool co_khach = WiFi.softAPgetStationNum() > 0;
-      Serial.printf("[WIFI] Chua vao duoc \"%s\" (ly do %d), thu lai sau %d giay\n", cau_hinh.ssid, ly_do_ngat_cuoi,
-                    (co_khach ? NGHI_KHI_CO_KHACH_MS : NGHI_GIUA_HAI_LAN_MS) / 1000);
-      tt_wifi = CHO_THU;
-      moc_wifi = bay_gio + (co_khach ? NGHI_KHI_CO_KHACH_MS : NGHI_GIUA_HAI_LAN_MS);
+      Serial.printf("[WIFI] Chua vao duoc \"%s\" (ly do %d), thu lai sau %u giay\n",
+                    cau_hinh.ssid, ly_do_ngat_cuoi, (unsigned)(nghi / 1000));
+      tt_wifi = CHO_THU; moc_wifi = bay_gio + nghi;
     }
     return;
   }
 
   // CHO_THU
-  if ((int32_t)(bay_gio - moc_wifi) >= 0 && cau_hinh.ssid[0] != '\0') {
-    Serial.printf("[WIFI] Dang ket noi \"%s\"...\n", cau_hinh.ssid);
+  if ((int32_t)(bay_gio - moc_wifi) >= 0) {
+    int i = chonMangDeVao();
+    if (i == -2) { moc_wifi = millis() + 2000; return; }
+    if (i < 0) {
+      Serial.printf("[WIFI] Khong thay mang da luu nao (%d mang), quet lai sau %u giay\n", so_mang, (unsigned)(nghi / 1000));
+      ly_do_ngat_cuoi = 201;
+      moc_wifi = millis() + nghi;
+      return;
+    }
+    apDungMang(i);
+    Serial.printf("[WIFI] Dang ket noi \"%s\" (song %d dBm)...\n", cau_hinh.ssid, song_mang[i]);
     WiFi.begin(cau_hinh.ssid, cau_hinh.mat_khau);
-    tt_wifi = DANG_NOI; moc_wifi = bay_gio;
+    tt_wifi = DANG_NOI; moc_wifi = millis();
   }
 }
 

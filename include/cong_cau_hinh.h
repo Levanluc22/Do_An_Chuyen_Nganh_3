@@ -17,7 +17,9 @@ struct CauHinhMang {
   char mqtt_ten_may[40];
 };
 
-extern CauHinhMang cau_hinh;   // đọc từ bộ nhớ flash (NVS); chưa lưu lần nào thì lấy từ cau_hinh_mang.h
+// Mạng đang dùng. ESP32 lưu tối đa 5 mạng trong flash (NVS) và tự chọn mạng đang có sóng;
+// chưa lưu lần nào thì lấy mạng khai báo trong cau_hinh_mang.h.
+extern CauHinhMang cau_hinh;
 
 // dung_an_toan: được gọi ngay trước khi ghi firmware / khởi động lại (dừng băng tải, khóa cảm biến)
 // ghi_trang_thai: ghi các trường JSON của hệ thống (không có dấu ngoặc nhọn) vào bộ đệm

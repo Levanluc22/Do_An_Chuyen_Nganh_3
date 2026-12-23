@@ -337,6 +337,15 @@ void loop() {
   ArduinoOTA.handle();               // nạp qua WiFi bằng PlatformIO (espota)
   xuLyCongCauHinh();                 // trang web 192.168.4.1 + tự kết nối WiFi
 
+  // Mỗi lần vào (hoặc đổi) WiFi: trỏ MQTT về máy tính của mạng đó
+  static bool truoc_do_da_vao = false;
+  bool hien_da_vao = wifiDaVao();
+  if (hien_da_vao && !truoc_do_da_vao) {
+    client.setServer(cau_hinh.mqtt_ip, mqtt_port);
+    Serial.printf("[MQTT] May chu cua mang nay: %s\n", cau_hinh.mqtt_ip);
+  }
+  truoc_do_da_vao = hien_da_vao;
+
   // Băng tải bắt đầu chạy ngay khi ESP32 vào được WiFi lần đầu (như trước đây)
   static bool da_khoi_dong_bang_tai = false;
   if (!da_khoi_dong_bang_tai && wifiDaVao()) {
