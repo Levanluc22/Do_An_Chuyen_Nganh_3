@@ -42,7 +42,7 @@ static uint32_t moc_khoi_dong_lai = 0; // khác 0: khởi động lại khi mill
 
 // ------------------------------------------------------------------ cấu hình trong flash
 static void docCauHinh() {
-  bo_nho.begin("mang", true);
+  bo_nho.begin("mang", false);   // mở ghi được để lần đầu tự tạo vùng nhớ
   strlcpy(cau_hinh.ssid,         bo_nho.getString("ssid", WIFI_SSID).c_str(),            sizeof(cau_hinh.ssid));
   strlcpy(cau_hinh.mat_khau,     bo_nho.getString("mk",   WIFI_MAT_KHAU).c_str(),        sizeof(cau_hinh.mat_khau));
   strlcpy(cau_hinh.mqtt_ip,      bo_nho.getString("mqtt", MQTT_BROKER_IP).c_str(),       sizeof(cau_hinh.mqtt_ip));
