@@ -7,24 +7,13 @@
 #include <freertos/event_groups.h>
 #include <freertos/queue.h>
 #include <ArduinoOTA.h>   // Nạp code qua WiFi (OTA)
-#include <esp_wifi.h>     // đặt dải kênh WiFi 1-13
 #include <ESPmDNS.h>      // tìm máy tính theo tên khi IP thay đổi
 #include "hethongbangtai.h"
 #include "RobotArm6DOF.h"
+#include "cong_cau_hinh.h" // WiFi riêng của ESP32 + trang web 192.168.4.1 (chọn WiFi, nạp firmware)
 
-// Tên/mật khẩu WiFi và địa chỉ broker nằm trong include/cau_hinh_mang.h (không đưa lên GitHub).
-// Nếu chưa có file đó thì dùng file mẫu: chép cau_hinh_mang.mau.h thành cau_hinh_mang.h rồi sửa.
-#if __has_include("cau_hinh_mang.h")
-#include "cau_hinh_mang.h"
-#else
-#warning "Chua co include/cau_hinh_mang.h - dang dung gia tri mau, ESP32 se khong vao duoc WiFi"
-#include "cau_hinh_mang.mau.h"
-#endif
-
-const char* ssid        = WIFI_SSID;
-const char* password    = WIFI_MAT_KHAU;
-const char* mqtt_broker = MQTT_BROKER_IP;
-const char* mqtt_ten_may = MQTT_BROKER_TEN_MAY;
+// Tên/mật khẩu WiFi và địa chỉ máy tính chạy MQTT nằm trong biến cau_hinh (cong_cau_hinh.h):
+// đổi trên trang web của ESP32; giá trị ban đầu lấy từ include/cau_hinh_mang.h.
 const int   mqtt_port   = 1883;
 const char* topic_phan_loai = "vku/levanluc/hethong_phanloai_2026";
 
@@ -115,14 +104,14 @@ void IRAM_ATTR ngatCamBienE18() {
   thoi_gian_ngat_cuoi = thoi_gian_hien_tai;
 }
 
+void dungAnToan();
+
 // Khởi tạo OTA: khi bắt đầu nhận firmware thì dừng băng tải và khóa cảm biến để an toàn
 void khoiTaoOTA() {
   ArduinoOTA.setHostname(ota_hostname);
   ArduinoOTA.setPassword(ota_password);
   ArduinoOTA.onStart([]() {
-    dang_gap_hang = true;                                  // chặn kích hoạt gắp mới
-    detachInterrupt(digitalPinToInterrupt(CHAN_CAM_BIEN));
-    dungBangTai();
+    dungAnToan();
     Serial.println("[OTA] Bat dau nap code - da dung bang tai");
   });
   ArduinoOTA.onEnd([]() { Serial.println("\n[OTA] Nap xong, khoi dong lai..."); });
@@ -137,6 +126,19 @@ void khoiTaoOTA() {
   });
   ArduinoOTA.begin();
   Serial.printf("[OTA] San sang: %s.local\n", ota_hostname);
+}
+
+// Dừng mọi thứ trước khi ghi firmware mới hoặc khởi động lại
+void dungAnToan() {
+  dang_gap_hang = true;                                  // chặn kích hoạt gắp mới
+  detachInterrupt(digitalPinToInterrupt(CHAN_CAM_BIEN));
+  dungBangTai(); st_bang_tai = "DỪNG";
+}
+
+// Các trường trạng thái hiển thị trên trang web của ESP32
+void ghiTrangThaiHeThong(char* bo_dem, size_t kich_thuoc) {
+  snprintf(bo_dem, kich_thuoc, "\"mqtt\":%s,\"bt\":\"%s\",\"ct\":\"%s\",\"A\":%d,\"B\":%d,\"C\":%d",
+           client.connected() ? "true" : "false", st_bang_tai, st_canh_tay, dem_A, dem_B, dem_C);
 }
 
 void callback(char* topic, byte* payload, unsigned int length) {
@@ -174,24 +176,28 @@ void callback(char* topic, byte* payload, unsigned int length) {
 
 void LuongXuLyMQTT(void *pvParameters) {
   for (;;) {
+    if (!wifiDaVao()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }   // chưa có WiFi thì chưa thử MQTT
+
     if (!client.connected()) {
-      Serial.print("[MQTT] Dang ket noi...");
-      int so_lan_loi = 0;
-      while (!client.connect("LeVanLuc_22032004_ESP32_Client")) {
-        vTaskDelay(pdMS_TO_TICKS(1000)); Serial.print(".");
+      static int so_lan_loi = 0;
+      if (so_lan_loi == 0) Serial.printf("[MQTT] Dang ket noi %s...\n", cau_hinh.mqtt_ip);
+      if (!client.connect("LeVanLuc_22032004_ESP32_Client")) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
         // Sau 3 lần lỗi: máy tính có thể đã đổi IP -> tìm lại theo tên máy qua mDNS
-        if (++so_lan_loi % 3 == 0 && mqtt_ten_may[0] != '\0' && WiFi.status() == WL_CONNECTED) {
-          IPAddress ip = MDNS.queryHost(mqtt_ten_may, 2000);
+        if (++so_lan_loi % 3 == 0 && cau_hinh.mqtt_ten_may[0] != '\0' && wifiDaVao()) {
+          IPAddress ip = MDNS.queryHost(cau_hinh.mqtt_ten_may, 2000);
           if (ip != IPAddress(0, 0, 0, 0)) {
-            Serial.printf("\n[MQTT] Tim thay %s tai %s\n", mqtt_ten_may, ip.toString().c_str());
+            Serial.printf("[MQTT] Tim thay %s tai %s\n", cau_hinh.mqtt_ten_may, ip.toString().c_str());
             client.setServer(ip, mqtt_port);
           } else {
-            Serial.printf("\n[MQTT] Khong ket noi duoc %s, cung khong tim thay may '%s' (trang thai %d)\n",
-                          mqtt_broker, mqtt_ten_may, client.state());
+            Serial.printf("[MQTT] Khong ket noi duoc %s, cung khong tim thay may '%s' (trang thai %d)\n",
+                          cau_hinh.mqtt_ip, cau_hinh.mqtt_ten_may, client.state());
           }
         }
+        continue;
       }
-      Serial.println(" OK!");
+      so_lan_loi = 0;
+      Serial.println("[MQTT] OK!");
       client.subscribe(topic_phan_loai);
       can_cap_nhat_web = true; 
     }
@@ -315,57 +321,32 @@ void setup() {
   pinMode(CHAN_CAM_BIEN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(CHAN_CAM_BIEN), ngatCamBienE18, FALLING);
 
-  // In lý do mỗi lần WiFi bị ngắt/từ chối để chẩn đoán (mã lý do của ESP-IDF)
-  WiFi.onEvent([](WiFiEvent_t su_kien, WiFiEventInfo_t thong_tin) {
-    Serial.printf("\n[WIFI] Bi ngat, ly do %d", (int)thong_tin.wifi_sta_disconnected.reason);
-  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-
-  WiFi.mode(WIFI_STA);
-  // Mặc định ESP32 chỉ chủ động dò kênh 1-11; hotspot điện thoại hay phát ở kênh 12-13
-  // nên phải khai báo dải kênh 1-13 (hợp lệ tại Việt Nam), nếu không sẽ rất khó thấy mạng.
-  wifi_country_t quoc_gia = {"VN", 1, 13, 20, WIFI_COUNTRY_POLICY_MANUAL};
-  esp_wifi_set_country(&quoc_gia);
-  // Quét một lần để biết ESP32 có thấy mạng không và sóng mạnh yếu thế nào
-  int so_mang = WiFi.scanNetworks();
-  bool thay_mang = false;
-  for (int i = 0; i < so_mang; i++) {
-    if (WiFi.SSID(i) == ssid) {
-      thay_mang = true;
-      Serial.printf("[WIFI] Thay \"%s\": song %d dBm, kenh %d, bao mat %d\n",
-                    ssid, (int)WiFi.RSSI(i), (int)WiFi.channel(i), (int)WiFi.encryptionType(i));
-    }
-  }
-  if (!thay_mang) Serial.printf("[WIFI] KHONG thay mang \"%s\" (quet duoc %d mang)\n", ssid, so_mang);
-  WiFi.scanDelete();
-
-  Serial.printf("[WIFI] Dang ket noi \"%s\"", ssid);
-  WiFi.begin(ssid, password);
-  int so_lan_cho = 0;
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500); Serial.print(".");
-    // Lần nối đầu đôi khi bị treo: cứ 10 giây chưa vào được thì ngắt và nối lại từ đầu
-    if (++so_lan_cho % 20 == 0) {
-      Serial.printf("\n[WIFI] Chua vao duoc (trang thai %d), thu lai", (int)WiFi.status());
-      WiFi.disconnect(); delay(200); WiFi.begin(ssid, password);
-    }
-  }
-  Serial.println(" OK! IP: " + WiFi.localIP().toString());
+  // Phát WiFi riêng + trang web cấu hình ngay khi có nguồn; việc vào WiFi chạy nền trong loop()
+  khoiTaoCongCauHinh(dungAnToan, ghiTrangThaiHeThong);
   khoiTaoOTA();
 
-  client.setServer(mqtt_broker, mqtt_port);
+  client.setServer(cau_hinh.mqtt_ip, mqtt_port);
   client.setCallback(callback);
 
   xTaskCreatePinnedToCore(LuongXuLyMQTT,    "Task_MQTT",  4096, NULL, 1, NULL,               0);
   xTaskCreatePinnedToCore(LuongLogicHeThong,"Task_Logic", 4096, NULL, 3, NULL,               1);
   xTaskCreatePinnedToCore(LuongCanhTay6DOF, "Task_Arm",   4096, NULL, 2, &TaskCanhTayHandle, 1);
-
-  st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
-  chayBangTai();
-  Serial.printf("[BANG TAI] Da ra lenh chay: khoi dong %d/255 trong %d ms, sau do %d/255\n",
-                XUNG_KHOI_DONG, THOI_GIAN_TANG_TOC_MS, TOC_DO_BANG_TAI);
 }
 
 void loop() {
-  ArduinoOTA.handle();               // phải gọi thường xuyên để nhận firmware qua WiFi
-  vTaskDelay(pdMS_TO_TICKS(20));
+  ArduinoOTA.handle();               // nạp qua WiFi bằng PlatformIO (espota)
+  xuLyCongCauHinh();                 // trang web 192.168.4.1 + tự kết nối WiFi
+
+  // Băng tải bắt đầu chạy ngay khi ESP32 vào được WiFi lần đầu (như trước đây)
+  static bool da_khoi_dong_bang_tai = false;
+  if (!da_khoi_dong_bang_tai && wifiDaVao()) {
+    da_khoi_dong_bang_tai = true;
+    if (!dang_gap_hang) {
+      st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
+      chayBangTai();
+      Serial.printf("[BANG TAI] Da ra lenh chay: khoi dong %d/255 trong %d ms, sau do %d/255\n",
+                    XUNG_KHOI_DONG, THOI_GIAN_TANG_TOC_MS, TOC_DO_BANG_TAI);
+    }
+  }
+  vTaskDelay(pdMS_TO_TICKS(5));
 }
