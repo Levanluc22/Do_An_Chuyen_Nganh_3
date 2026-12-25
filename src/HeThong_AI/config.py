@@ -61,7 +61,9 @@ CUA_SO_TUOI_NHAN_MS = (850, 1900)
 LUU_ANH_CHAN_DOAN = True
 THU_MUC_ANH_CHAN_DOAN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "RAW", "chan_doan")
 
-# Khi camera thấy một mã QR mà vài khung hình liền vẫn chưa đọc được (ảnh nhòe do băng tải chạy),
-# nó nhờ ESP32 dừng băng tải ngần này ms để chụp ảnh đứng yên. 0 = tắt.
+# Dừng-để-đọc: ngay khi một mã QR ló vào khung hình, camera nhờ ESP32 dừng băng tải ngần này ms
+# để chụp được ảnh đứng yên (ảnh lúc băng tải chạy bị nhòe). 0 = tắt.
 # Đo 25/12/2026: không có bước này, 3/9 lượt hộp mã B trôi qua mà không đọc được khung nào.
 TAM_DUNG_DOC_MA_MS = 500
+# Chỉ xin dừng khi tâm mã còn cách vạch gửi ít nhất ngần này pixel (tức mã mới vào khung hình).
+VUNG_XIN_DUNG_PX = 180

@@ -21,9 +21,9 @@ class LuongCamera:
         # Mỗi mã QR trong khung hình được theo dõi riêng; nhãn chỉ gửi khi mã đi qua vạch gửi.
         self.theo_doi = TheoDoiHop(
             x_vach=ch.VACH_GUI_X, huong=ch.HUONG_BANG_TAI, gui=self.gui_nhan,
-            xin_dung=self.xin_tam_dung if ch.TAM_DUNG_DOC_MA_MS > 0 else None,
         )
         self.nhan_gui_cuoi = "-"
+        self.t_xin_dung_cuoi = 0.0
         self.so_nhan_da_gui = 0
 
         # Luồng riêng chỉ để đọc camera: luôn giữ khung hình MỚI NHẤT kèm thời điểm chụp.
@@ -51,9 +51,22 @@ class LuongCamera:
             print(f"[AI+SCAN] >>> {nhan} qua vạch gửi (x={x}, trễ {tre_ms} ms) <<<")
         gui_lenh_dieu_khien(f"{nhan},{x},{tre_ms}")
 
-    def xin_tam_dung(self):
-        print(f"[AI+SCAN] Thấy mã nhưng chưa đọc được -> xin băng tải dừng {ch.TAM_DUNG_DOC_MA_MS} ms")
+    def xin_tam_dung(self, x_tam):
+        """Một mã vừa ló vào khung hình: nhờ băng tải dừng một nhịp để chụp được ảnh đứng yên.
+        Phải xin NGAY từ lần thấy đầu tiên (kể cả khi mã mới ló một phần): đo 25/12/2026 hộp đi
+        ~1000 px/giây, chờ thêm vài khung hình thì lúc băng tải dừng mã đã ra tới mép khung."""
+        if ch.TAM_DUNG_DOC_MA_MS <= 0:
+            return
+        da_vao = (x_tam - ch.VACH_GUI_X) * -ch.HUONG_BANG_TAI   # còn cách vạch gửi bao nhiêu pixel
+        if da_vao < ch.VUNG_XIN_DUNG_PX:
+            return                                               # đã vào sâu: dừng cũng không kịp
+        if time.time() - self.t_xin_dung_cuoi < 1.2:
+            return                                               # vừa xin cho chính mã này rồi
+        self.t_xin_dung_cuoi = time.time()
+        print(f"[AI+SCAN] Mã vừa vào khung hình (x={int(x_tam)}) -> xin băng tải dừng {ch.TAM_DUNG_DOC_MA_MS} ms")
         gui_yeu_cau_tam_dung(ch.TAM_DUNG_DOC_MA_MS)
+        # Lệnh tới ESP32 và băng tải dừng hẳn mất khoảng 0,15 s; cộng thêm nhịp tăng tốc lúc chạy lại
+        self.theo_doi.bao_tam_dung(time.time() + 0.15, ch.TAM_DUNG_DOC_MA_MS / 1000 + 0.15)
 
     def luu_anh_chan_doan(self, khung_goc, khung_ve):
         """Lưu mọi khung hình có vật thể YOLO nhìn thấy (ảnh gốc + ảnh đã vẽ khung) để xem lại
@@ -150,6 +163,7 @@ class LuongCamera:
                     conf = float(box.conf[0])
                     co_vat_the = True
                     x1, y1, x2, y2 = map(int, box.xyxy[0])
+                    self.xin_tam_dung((x1 + x2) / 2)
                     cv2.putText(khung_hinh, f"{conf:.2f}", (x1, y2 + 18),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 0, 0), 2)
                     if conf < ch.NGUONG_GUI_DI:

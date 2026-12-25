@@ -74,6 +74,7 @@ class TheoDoiHop:
         self.vua_gui = []         # (x, t) của các vệt đã gửi nhãn rồi mới khuất
         self.toc_do = None        # tốc độ băng tải ước lượng trong ảnh (pixel/giây)
         self.mau_toc_do = []
+        self.dung_den = 0.0       # băng tải đang được yêu cầu đứng yên tới thời điểm này
 
     # Quãng đường đã đi qua vạch (dương = đã qua vạch), tính theo chiều chuyển động
     def _qua_vach(self, x):
@@ -91,6 +92,11 @@ class TheoDoiHop:
         if tien < -self.lui_toi_da or tien > v * dt * 1.5 + 150:
             return None
         return abs(tien - (self.toc_do or 0) * dt)
+
+    def bao_tam_dung(self, t, so_giay):
+        """Bên ngoài báo: băng tải sẽ đứng yên khoảng so_giay kể từ t. Trong lúc đó mã không
+        di chuyển, nên không được dự đoán nó tiến tiếp hay coi nó đã ra khỏi khung hình."""
+        self.dung_den = max(self.dung_den, t + so_giay)
 
     def _gui(self, vet, nhan, t):
         vet.da_gui = nhan
@@ -144,6 +150,9 @@ class TheoDoiHop:
 
             # Vị trí dự đoán ở khung hình này: mã hụt một vài khung thì vẫn chốt đúng lúc qua vạch,
             # không phải chờ tới khi nó khuất hẳn.
+            dang_dung = t < self.dung_den
+            if dang_dung:
+                vet.t_cuoi = max(vet.t_cuoi, t - 0.05)   # đứng yên: coi như vẫn đang thấy ở chỗ cũ
             x_du_doan = vet.x + self.huong * (self.toc_do or 0) * (t - vet.t_cuoi)
             qua = self._qua_vach(x_du_doan)
             if vet.da_gui is None and qua >= 0:
