@@ -13,7 +13,16 @@ TEN_THAM_SO = "value"
 URL_ESP32 = f"http://{IP_ESP32}:{CONG_ESP32}{DUONG_DAN_DU_LIEU}"
 
 # --- CẤU HÌNH AI VÀ CAMERA ---
-DUONG_DAN_MO_HINH = "best.pt"  # Đảm bảo file này nằm cùng thư mục
+# best_v3.pt: 4 lớp (QR_C, QR_A, QR_B, LOI), train 25/12/2026 từ best.pt + ảnh băng tải thật.
+# best.pt   : model cũ 3 lớp (QR_C, QR_A, QR_B), giữ nguyên để quay lại khi cần.
+DUONG_DAN_MO_HINH = "best_v3.pt"  # Đảm bảo file này nằm cùng thư mục
+
+# Lớp "hàng lỗi" của model 4 lớp (mã rách, mã lỗi, hộp trắng không mã, hộp lủng).
+# Thấy lớp này (hộp nằm trọn trong ảnh, độ tin cậy >= NGUONG_LOI) thì gửi QR_X để mạch cho hộp trôi qua.
+# Với nhãn A/B/C vẫn PHẢI giải mã được nội dung mã mới gửi; không dùng lớp YOLO thay cho giải mã
+# (đo 25/12/2026: model xếp một số mã không đọc được vào lớp B/C với độ tin cậy trên 0,85).
+TEN_LOP_LOI = "LOI"
+NGUONG_LOI = 0.7
 
 # Ngưỡng tin cậy để vẽ khung (ví dụ 0.5 là 50% chắc chắn)
 NGUONG_PHAT_HIEN = 0.5

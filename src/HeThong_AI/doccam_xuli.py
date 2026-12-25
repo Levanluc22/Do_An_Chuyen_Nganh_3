@@ -141,10 +141,28 @@ class LuongCamera:
             phat_hien = []   # (hoành độ tâm, nhãn đọc được hoặc "") của từng mã trong khung này
 
             for r in ket_qua_ai:
+                # Tâm các mã QR (lớp A/B/C) trong khung này: hộp đã có mã thì không xét là hàng lỗi
+                tam_ma = [((float(b.xyxy[0][0]) + float(b.xyxy[0][2])) / 2, (float(b.xyxy[0][1]) + float(b.xyxy[0][3])) / 2)
+                          for b in r.boxes if r.names[int(b.cls[0])] != ch.TEN_LOP_LOI]
                 for box in r.boxes:
                     conf = float(box.conf[0])
                     co_vat_the = True
                     x1, y1, x2, y2 = map(int, box.xyxy[0])
+
+                    if r.names[int(box.cls[0])] == ch.TEN_LOP_LOI:
+                        # Hàng lỗi (mã rách, mã lỗi, hộp trắng, hộp lủng): khung bao cả hộp.
+                        # Chỉ tin khi hộp nằm trọn trong ảnh, đủ tin cậy và trong hộp không có mã QR nào.
+                        co_ma = any(x1 <= mx <= x2 and y1 <= my <= y2 for mx, my in tam_ma)
+                        tron = x1 > 3 and x2 < w_img - 4
+                        dat = tron and not co_ma and conf >= ch.NGUONG_LOI
+                        cv2.rectangle(khung_hinh, (x1, y1), (x2, y2), (0, 0, 255), 2 if dat else 1)
+                        cv2.putText(khung_hinh, f"LOI {conf:.2f}", (x1, y1 - 5),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
+                        if dat:
+                            # Nhãn rỗng = "thấy hộp nhưng không có mã đọc được": bộ theo dõi sẽ gửi QR_X
+                            phat_hien.append(((x1 + x2) / 2, ""))
+                        continue
+
                     cv2.putText(khung_hinh, f"{conf:.2f}", (x1, y2 + 18),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 0, 0), 2)
                     if conf < ch.NGUONG_GUI_DI:
