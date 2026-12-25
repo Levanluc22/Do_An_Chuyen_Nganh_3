@@ -70,6 +70,14 @@ def tim_hop(anh, nen, nguong=22, dt_min=9000, do_dac_min=0.55):
     return kq
 
 
+def la_bang_tai_trong(anh, nen):
+    """Ảnh gần như trùng ảnh băng tải trống (dưới 1,5% điểm ảnh khác rõ). Chỉ ảnh như vậy mới được
+    dùng làm ảnh nền; ảnh có hộp mà không tách được thì bỏ, không dạy model rằng 'ở đây không có gì'."""
+    g = lam_mo(anh).astype(np.float32)
+    g *= float(np.median(nen[14:])) / max(1.0, float(np.median(g[14:])))
+    return float((np.abs(g - nen)[14:] > 18).mean()) < 0.015
+
+
 def yolo_dong(lop, x1, y1, x2, y2):
     return f"{lop} {(x1 + x2) / 2 / RONG:.6f} {(y1 + y2) / 2 / CAO:.6f} {(x2 - x1) / RONG:.6f} {(y2 - y1) / CAO:.6f}"
 
@@ -133,6 +141,9 @@ def main():
                     thong_ke["loi: khong tach duoc hop nhung co ma -> bo"] += 1
                     continue
                 elif not hop and not ph:
+                    if not la_bang_tai_trong(anh, nen):
+                        thong_ke[f"{nhom}: co vat nhung khong tach duoc -> bo"] += 1
+                        continue
                     thong_ke[f"{nhom}: bang tai trong"] += 1
                     # giữ thưa làm ảnh nền
                     if rng.random() < 0.15:
