@@ -29,7 +29,7 @@ PubSubClient client(espClient);
 #define CHONG_DOI_MS         200   // chống dội cảm biến E18
 #define CHO_NHAN_MS          500   // chờ nhãn từ PC khi hộp tới cảm biến
 #define CHO_HOP_DI_KHOI_MS   5000   // hộp không nhãn: chờ tối đa ngần này cho hộp rời cảm biến
-#define CAM_BIEN_TRONG_MS    100   // cảm biến phải trống liên tục ngần này mới coi là hộp đã đi khỏi
+#define CAM_BIEN_TRONG_MS    30  // cảm biến phải trống liên tục ngần này mới coi là hộp đã đi khỏi
 
 // Cửa sổ "tuổi nhãn" tính theo đồng hồ băng tải: số ms băng tải đã chạy từ lúc mã QR đi qua
 // vạch gửi trong ảnh camera tới lúc hộp chạm cảm biến. Hộp mang nhãn đó phải có tuổi trong [min, max]:
@@ -92,12 +92,13 @@ void guiDuLieuGiaoDien() {
 void IRAM_ATTR ngatCamBienE18() {
   unsigned long thoi_gian_hien_tai = millis();
   // Khóa cứng: Chỉ nhận tín hiệu khi đang rảnh rỗi và cách nhau 200ms chống chớp tắt
+  // Lúc đang khóa thì bỏ qua hẳn, KHÔNG tính vào chống dội: nếu tính, cạnh nhiễu của hộp
+  // đang trôi qua sẽ làm hộp đi sát phía sau (cách dưới 200 ms) bị bỏ lỡ.
+  if (dang_gap_hang) return;
   if (thoi_gian_hien_tai - thoi_gian_ngat_cuoi > CHONG_DOI_MS) {
-    if (!dang_gap_hang) {
-      BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-      xEventGroupSetBitsFromISR(xSuKienHeThong, BIT_VAT_PHAT_HIEN, &xHigherPriorityTaskWoken);
-      if (xHigherPriorityTaskWoken) portYIELD_FROM_ISR();
-    }
+    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+    xEventGroupSetBitsFromISR(xSuKienHeThong, BIT_VAT_PHAT_HIEN, &xHigherPriorityTaskWoken);
+    if (xHigherPriorityTaskWoken) portYIELD_FROM_ISR();
   }
   thoi_gian_ngat_cuoi = thoi_gian_hien_tai;
 }
@@ -308,9 +309,14 @@ void LuongLogicHeThong(void *pvParameters) {
           } else {
             moc_trong = 0;
           }
-          vTaskDelay(pdMS_TO_TICKS(10));
+          vTaskDelay(pdMS_TO_TICKS(5));
         }
         dang_gap_hang = false;
+        // Hộp sau đi sát tới mức đã che cảm biến trước khi kịp mở khóa (ngắt bị bỏ qua lúc đang khóa):
+        // tự kích hoạt để hộp đó vẫn được xét ngay, không bị lọt.
+        if (digitalRead(CHAN_CAM_BIEN) == LOW) {
+          xEventGroupSetBits(xSuKienHeThong, BIT_VAT_PHAT_HIEN);
+        }
       }
     }
   }
