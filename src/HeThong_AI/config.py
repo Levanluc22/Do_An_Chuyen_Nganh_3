@@ -38,3 +38,15 @@ CHI_SO_CAMERA = 0
 # Độ phân giải Camera
 CHIEU_RONG_KHUNG = 640
 CHIEU_CAO_KHUNG = 480
+
+# --- Theo dõi hộp trong khung hình (theo_doi_hop.py) ---
+# Hộp đi từ phải sang trái trong ảnh (-1); nếu lắp camera ngược lại thì đổi thành +1.
+HUONG_BANG_TAI = -1
+# Vạch gửi: nhãn được gửi cho ESP32 đúng lúc tâm mã QR đi qua hoành độ này (pixel, ảnh rộng 640).
+# Đặt gần mép ra nhưng mã vẫn còn nằm trọn trong ảnh để kịp đọc thêm vài khung hình.
+VACH_GUI_X = 240
+
+# Cửa sổ "tuổi nhãn" (ms băng tải chạy từ lúc mã qua vạch gửi tới lúc hộp chạm cảm biến).
+# main.py gửi hai số này cho ESP32 mỗi lần khởi động. (0, 0) = tắt kiểm tra: ESP32 chỉ dựa vào
+# thứ tự hàng đợi. PHẢI ĐO trên băng tải thật rồi mới đặt (xem topic .../nhatky, trường "tuoi").
+CUA_SO_TUOI_NHAN_MS = (0, 0)

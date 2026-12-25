@@ -5,6 +5,7 @@ import time
 import config as ch
 from gui_dulieu_ESP32 import gui_lenh_dieu_khien
 from giai_ma_qr import giai_ma
+from theo_doi_hop import TheoDoiHop, NHAN_LOI
 
 
 class LuongCamera:
@@ -16,17 +17,29 @@ class LuongCamera:
             print("[LỖI] Không thể mở Webcam!")
             exit(1)
 
-        self.phieu_bau = {"QR_A": 0, "QR_B": 0, "QR_C": 0}
-        self.khoa_gui_lenh = False
-        self.thoi_gian_nhin_thay_cuoi = time.time()
-        # Hoành độ tâm mã QR (pixel) ở lần đọc được gần nhất: gửi kèm nhãn để ESP32 biết
-        # hộp đang ở đâu trong khung hình lúc nhãn được phát đi.
-        self.x_tam_doc_cuoi = -1
+        # Mỗi mã QR trong khung hình được theo dõi riêng; nhãn chỉ gửi khi mã đi qua vạch gửi.
+        self.theo_doi = TheoDoiHop(
+            x_vach=ch.VACH_GUI_X, huong=ch.HUONG_BANG_TAI, gui=self.gui_nhan
+        )
+        self.nhan_gui_cuoi = "-"
+        self.so_nhan_da_gui = 0
 
         self.dang_chay = True
         self.luong = threading.Thread(target=self.cap_nhat_lien_tuc)
         self.luong.daemon = True
         self.luong.start()
+
+    def gui_nhan(self, nhan, x, tre_ms):
+        """Được bộ theo dõi gọi khi một mã đi qua vạch gửi.
+        Dạng tin: "QR_A,x,tre" - x: hoành độ tâm mã lúc gửi; tre: số ms đã trôi qua kể từ lúc
+        tâm mã đi qua vạch (ESP32 trừ đi để mọi nhãn cùng quy về một mốc)."""
+        self.so_nhan_da_gui += 1
+        self.nhan_gui_cuoi = nhan
+        if nhan == NHAN_LOI:
+            print(f"[AI+SCAN] Mã đi qua vạch mà KHÔNG đọc được -> báo hộp lỗi ({nhan})")
+        else:
+            print(f"[AI+SCAN] >>> {nhan} qua vạch gửi (x={x}, trễ {tre_ms} ms) <<<")
+        gui_lenh_dieu_khien(f"{nhan},{x},{tre_ms}")
 
     def mo_camera(self):
         """Mở webcam băng tải; không được thì thử camera còn lại (chỉ số 0/1)."""
@@ -81,15 +94,12 @@ class LuongCamera:
             ket_qua_ai = self.ai.phat_hien_doi_tuong(khung_hinh)
             h_img, w_img = khung_hinh.shape[:2]
 
-            co_nhin_thay_box = False
+            phat_hien = []   # (hoành độ tâm, nhãn đọc được hoặc "") của từng mã trong khung này
 
             for r in ket_qua_ai:
                 for box in r.boxes:
                     conf = float(box.conf[0])
                     if conf >= ch.NGUONG_GUI_DI:
-                        co_nhin_thay_box = True
-                        self.thoi_gian_nhin_thay_cuoi = time.time()
-
                         x1, y1, x2, y2 = map(int, box.xyxy[0])
                         cv2.rectangle(khung_hinh, (x1, y1), (x2, y2), (255, 0, 0), 2)
 
@@ -104,9 +114,9 @@ class LuongCamera:
                             continue
 
                         nhan_doc_duoc = giai_ma(vung_qr_crop)
+                        phat_hien.append(((x1 + x2) / 2, nhan_doc_duoc))
 
                         if nhan_doc_duoc != "":
-                            self.x_tam_doc_cuoi = (x1 + x2) // 2
                             cv2.putText(
                                 khung_hinh,
                                 f"QR OK: {nhan_doc_duoc}",
@@ -117,60 +127,27 @@ class LuongCamera:
                                 2,
                             )
 
-                            if not self.khoa_gui_lenh:
-                                self.phieu_bau[nhan_doc_duoc] += 1
-                                print(
-                                    f"[VOTING] Đã đọc được {nhan_doc_duoc} ({self.phieu_bau[nhan_doc_duoc]}/2 phiếu)"
-                                )
+            ds_vet = self.theo_doi.cap_nhat(phat_hien, time.time())
 
-            if not self.khoa_gui_lenh:
-                tong_phieu = sum(self.phieu_bau.values())
-                if tong_phieu >= 2:
-                    nhan_win = max(self.phieu_bau, key=self.phieu_bau.get)
-                    print(f"\n[AI+SCAN] >>> CHỐT ĐƠN SỚM: {nhan_win} <<<")
-                    print(
-                        f"[AI+SCAN] >>> Đang đẩy lệnh xuống Hàng Đợi (Queue) của ESP32...\n"
-                    )
+            # Vạch gửi và trạng thái từng mã đang theo dõi
+            cv2.line(khung_hinh, (ch.VACH_GUI_X, 0), (ch.VACH_GUI_X, h_img), (0, 255, 255), 1)
+            for vet in ds_vet:
+                if vet.da_gui is not None:
+                    chu, mau = f"DA GUI {vet.da_gui}", (0, 0, 255)
+                else:
+                    chu, mau = f"{vet.nhan_thang() or '?'} ({vet.tong_phieu()} phieu)", (0, 255, 0)
+                cv2.putText(khung_hinh, chu, (int(vet.x) - 60, h_img - 15),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, mau, 2)
 
-                    # Dạng "QR_A,412": nhãn + hoành độ tâm mã QR. ESP32 vẫn nhận dạng "QR_A" cũ.
-                    gui_lenh_dieu_khien(f"{nhan_win},{self.x_tam_doc_cuoi}")
-                    self.khoa_gui_lenh = True
-
-            thoi_gian_hien_tai = time.time()
-
-            # --- SỬA LỖI 2: Giảm thời gian mở khóa xuống 0.4s để test tay liên tục không bị kẹt ---
-            if not co_nhin_thay_box and (
-                thoi_gian_hien_tai - self.thoi_gian_nhin_thay_cuoi > 0.4
-            ):
-                if self.khoa_gui_lenh or sum(self.phieu_bau.values()) > 0:
-                    print("[SYS] Băng tải trống. Xóa dữ liệu cũ, mở khóa đón hộp mới.")
-                    self.phieu_bau = {"QR_A": 0, "QR_B": 0, "QR_C": 0}
-                    self.khoa_gui_lenh = False
-
-            txt_phieu = f"Phieu: A:{self.phieu_bau['QR_A']} B:{self.phieu_bau['QR_B']} C:{self.phieu_bau['QR_C']}"
+            toc_do = self.theo_doi.toc_do
             cv2.putText(
                 khung_hinh,
-                txt_phieu,
+                f"Da gui: {self.so_nhan_da_gui} (cuoi: {self.nhan_gui_cuoi})  "
+                f"Toc do: {int(toc_do) if toc_do else '-'} px/s",
                 (10, 30),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.6,
                 (255, 255, 0),
-                2,
-            )
-
-            trang_thai = (
-                "KHOA (Dang cho cam bien...)"
-                if self.khoa_gui_lenh
-                else "DANG TIM KIEM..."
-            )
-            mau_tt = (0, 0, 255) if self.khoa_gui_lenh else (0, 255, 0)
-            cv2.putText(
-                khung_hinh,
-                trang_thai,
-                (10, 60),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                mau_tt,
                 2,
             )
 

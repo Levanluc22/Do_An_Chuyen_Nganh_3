@@ -1,4 +1,5 @@
 import paho.mqtt.client as mqtt
+import config as ch
 
 # --- CẤU HÌNH MQTT LOCAL BROKER ---
 # Mosquitto chạy ngay trên máy tính này nên luôn dùng địa chỉ cục bộ,
@@ -8,6 +9,17 @@ MQTT_PORT = 1883
 MQTT_TOPIC = "vku/levanluc/hethong_phanloai_2026"
 
 client = mqtt.Client()
+
+
+def _khi_ket_noi(*_):
+    # Gửi cửa sổ tuổi nhãn cho ESP32 mỗi lần (tái) kết nối broker.
+    # Tin "retained": ESP32 bật sau main.py vẫn nhận được.
+    tuoi_min, tuoi_max = ch.CUA_SO_TUOI_NHAN_MS
+    client.publish(MQTT_TOPIC + "/cauhinh", f"{tuoi_min},{tuoi_max}", retain=True)
+    print(f"[NETWORK] Cửa sổ tuổi nhãn gửi cho ESP32: {tuoi_min}-{tuoi_max} ms")
+
+
+client.on_connect = _khi_ket_noi
 
 
 def ket_noi_mqtt():

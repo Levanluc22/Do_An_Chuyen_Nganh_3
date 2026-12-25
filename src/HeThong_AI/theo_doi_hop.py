@@ -1,0 +1,148 @@
+"""Theo dõi từng mã QR đi ngang khung hình và quyết định lúc nào gửi nhãn cho ESP32.
+
+Vì sao cần: trước đây nhãn được gửi ngay khi đọc được mã (ở bất kỳ vị trí nào trong ảnh) và
+chỉ có một "khóa" chung cho cả khung hình. Hệ quả:
+  - thời gian từ lúc gửi nhãn đến lúc hộp chạm cảm biến dao động lớn (đo 22/12/2026:
+    1202-1879 ms), nên ESP32 không phân biệt chắc được nhãn này của hộp nào;
+  - hai hộp cùng nằm trong khung hình thì hộp thứ hai không bao giờ được gửi nhãn;
+  - hộp có mã nhưng không đọc được thì không để lại dấu vết gì trong hàng đợi.
+
+Cách làm ở đây:
+  - mỗi mã QR mà YOLO thấy là một "vệt" riêng, bám theo hoành độ tâm (hộp chỉ đi một chiều);
+  - phiếu bầu nhãn được cộng riêng cho từng vệt;
+  - nhãn chỉ được gửi khi tâm mã đi qua VẠCH GỬI (một hoành độ cố định), nên mọi nhãn đều
+    xuất phát từ cùng một vị trí trên băng tải -> thời gian tới cảm biến gần như không đổi;
+  - tới vạch mà vẫn chưa đọc được mã thì gửi nhãn "QR_X" (mã hỏng) để giữ đúng thứ tự;
+  - kèm theo nhãn là "độ trễ": đã bao nhiêu ms kể từ lúc tâm mã đi qua vạch (ước lượng từ tốc độ
+    băng tải đo được trong ảnh). ESP32 trừ độ trễ này đi, nên dù nhãn được gửi sớm hay muộn vài
+    khung hình thì mốc thời gian của nó vẫn quy về đúng lúc qua vạch.
+
+Mô-đun này không phụ thuộc OpenCV hay MQTT để có thể chạy thử bằng dữ liệu giả lập.
+"""
+
+NHAN_LOI = "QR_X"
+
+
+class Vet:
+    def __init__(self, x, t):
+        self.x = x                # hoành độ tâm mã ở lần thấy gần nhất
+        self.x_dau = x            # hoành độ lúc mới xuất hiện
+        self.t_cuoi = t           # lần cuối còn thấy
+        self.phieu = {}           # nhãn -> số lần đọc được
+        self.da_gui = None        # nhãn đã gửi (None = chưa gửi)
+
+    def nhan_thang(self):
+        if not self.phieu:
+            return None
+        return max(self.phieu, key=self.phieu.get)
+
+    def tong_phieu(self):
+        return sum(self.phieu.values())
+
+
+class TheoDoiHop:
+    def __init__(self, x_vach, huong=-1, x_chot_them=40, ban_kinh=150, lui_toi_da=40,
+                 mat_sau_s=0.4, so_phieu_som=2, gui=None):
+        """
+        x_vach       : hoành độ vạch gửi (pixel)
+        huong        : -1 nếu hộp đi về phía x giảm (phải -> trái), +1 nếu ngược lại
+        x_chot_them  : qua vạch thêm ngần này pixel mà vẫn chưa đọc được thì chốt là mã hỏng
+        ban_kinh     : một phát hiện được coi là cùng vệt nếu tiến không quá ngần này pixel
+                       (chỉ dùng khi chưa ước lượng được tốc độ băng tải; có tốc độ rồi thì
+                       giới hạn tính theo thời gian đã không thấy mã)
+        lui_toi_da   : ...và lùi không quá ngần này pixel (rung/nhiễu của khung bao)
+        mat_sau_s    : không thấy vệt quá ngần này giây thì coi như mã đã ra khỏi khung hình
+        so_phieu_som : số phiếu tối thiểu để coi nhãn là chắc chắn khi tới vạch
+        gui          : hàm gui(nhan, x, tre_ms) được gọi mỗi khi cần gửi một nhãn
+        """
+        self.x_vach = x_vach
+        self.huong = 1 if huong > 0 else -1
+        self.x_chot_them = x_chot_them
+        self.ban_kinh = ban_kinh
+        self.lui_toi_da = lui_toi_da
+        self.mat_sau_s = mat_sau_s
+        self.so_phieu_som = so_phieu_som
+        self.gui = gui
+        self.ds_vet = []
+        self.vua_gui = []         # (x, t) của các vệt đã gửi nhãn rồi mới khuất
+        self.toc_do = None        # tốc độ băng tải ước lượng trong ảnh (pixel/giây)
+
+    # Quãng đường đã đi qua vạch (dương = đã qua vạch), tính theo chiều chuyển động
+    def _qua_vach(self, x):
+        return (x - self.x_vach) * self.huong
+
+    def _tien_toi_da(self, dt):
+        """Một mã có thể đã tiến xa nhất bao nhiêu pixel sau dt giây không thấy nó."""
+        if self.toc_do is None:
+            return max(self.ban_kinh, 800 * dt + 60)   # chưa đo được tốc độ: giả định rộng rãi
+        return self.toc_do * dt * 1.3 + 60
+
+    def _gui(self, vet, nhan, t):
+        vet.da_gui = nhan
+        # Thời gian đã trôi qua kể từ lúc tâm mã đi qua vạch (âm = chưa tới vạch)
+        tre = t - vet.t_cuoi
+        if self.toc_do:
+            tre += self._qua_vach(vet.x) / self.toc_do
+        if self.gui:
+            self.gui(nhan, int(vet.x), int(round(tre * 1000)))
+
+    def cap_nhat(self, phat_hien, t):
+        """phat_hien: danh sách (x_tam, nhan) của khung hình này; nhan == "" nếu không đọc được.
+        t: thời điểm của khung hình (giây). Trả về danh sách vệt đang theo dõi."""
+        da_ghep = set()
+        # Ghép phát hiện đi trước (gần lối ra) trước, để hai hộp sát nhau không bị ghép chéo
+        for x, nhan in sorted(phat_hien, key=lambda p: -p[0] * self.huong):
+            tot, kc_tot = None, None
+            for vet in self.ds_vet:
+                if id(vet) in da_ghep:
+                    continue
+                tien = (x - vet.x) * self.huong          # dương = đi đúng chiều băng tải
+                if -self.lui_toi_da <= tien <= self._tien_toi_da(t - vet.t_cuoi):
+                    kc = abs(tien)
+                    if kc_tot is None or kc < kc_tot:
+                        tot, kc_tot = vet, kc
+            if tot is None:
+                tot = Vet(x, t)
+                # Mã vừa gửi nhãn xong, khuất một lúc rồi hiện lại ở phía trước: vẫn là hộp cũ
+                for x_cu, t_cu in self.vua_gui:
+                    if -self.lui_toi_da <= (x - x_cu) * self.huong <= self._tien_toi_da(t - t_cu):
+                        tot.da_gui = "(da gui)"
+                self.ds_vet.append(tot)
+            da_ghep.add(id(tot))
+            dt = t - tot.t_cuoi
+            if dt > 0.02:
+                v = (x - tot.x) * self.huong / dt
+                if 100 <= v <= 3000:      # chỉ lấy lúc băng tải thật sự đang chạy
+                    self.toc_do = v if self.toc_do is None else 0.8 * self.toc_do + 0.2 * v
+            tot.x = x
+            tot.t_cuoi = t
+            if nhan:
+                tot.phieu[nhan] = tot.phieu.get(nhan, 0) + 1
+
+        con_lai = []
+        for vet in self.ds_vet:
+            # Vị trí dự đoán ở khung hình này: mã hụt một vài khung thì vẫn chốt đúng lúc qua vạch,
+            # không phải chờ tới khi nó khuất hẳn.
+            x_du_doan = vet.x + self.huong * (self.toc_do or 0) * (t - vet.t_cuoi)
+            qua = self._qua_vach(x_du_doan)
+            if vet.da_gui is None and qua >= 0:
+                if vet.tong_phieu() >= self.so_phieu_som:
+                    self._gui(vet, vet.nhan_thang(), t)
+                elif qua >= self.x_chot_them:
+                    # Hết đường: có một phiếu thì vẫn dùng (thực nghiệm offline: 0 lần giải mã sai
+                    # trên 2.450 lần thử), không có phiếu nào thì báo mã hỏng.
+                    self._gui(vet, vet.nhan_thang() or NHAN_LOI, t)
+
+            if t - vet.t_cuoi > self.mat_sau_s:
+                # Mã đã khuất mà chưa kịp gửi (YOLO hụt mấy khung cuối): chốt luôn để hộp nào
+                # cũng có đúng một nhãn. Nếu mã hiện lại phía trước thì vệt mới thừa hưởng
+                # trạng thái "đã gửi" (xem vua_gui), không gửi lần hai.
+                if vet.da_gui is None:
+                    self._gui(vet, vet.nhan_thang() or NHAN_LOI, t)
+                if vet.da_gui is not None:
+                    self.vua_gui.append((vet.x, vet.t_cuoi))
+                continue
+            con_lai.append(vet)
+        self.ds_vet = con_lai
+        self.vua_gui = [(x, tc) for x, tc in self.vua_gui if t - tc <= 1.5]
+        return self.ds_vet

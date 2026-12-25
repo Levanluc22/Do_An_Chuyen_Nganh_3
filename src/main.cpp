@@ -31,17 +31,14 @@ PubSubClient client(espClient);
 #define CHO_HOP_DI_KHOI_MS   5000   // hộp không nhãn: chờ tối đa ngần này cho hộp rời cảm biến
 #define CAM_BIEN_TRONG_MS    100   // cảm biến phải trống liên tục ngần này mới coi là hộp đã đi khỏi
 
-// Cửa sổ "tuổi nhãn" tính theo đồng hồ băng tải (ms băng tải đã chạy từ lúc PC gửi nhãn tới
-// lúc hộp chạm cảm biến). Hộp thật sự mang nhãn đó phải có tuổi nằm trong [MIN, MAX]:
-//   tuổi < MIN  -> nhãn của hộp ĐI SAU (hộp đang ở cảm biến là hộp không đọc được) -> giữ nhãn lại
-//   tuổi > MAX  -> nhãn của hộp đã bị lấy khỏi băng tải / đã trôi qua -> bỏ nhãn
-// Đặt 0 = tắt kiểm tra (hành vi cũ). Phải ĐO trên băng tải thật rồi mới đặt, xem topic .../nhatky.
-//
-// Đo ngày 22/12/2026 ở tốc độ 170/255: 12 lần gắp đúng hộp có tuổi 1202-1879 ms (trung bình ~1490);
-// 5 lần gắp nhầm (hộp mang nhãn vẫn còn trong khung hình camera) có tuổi 0-741 ms.
-// Đổi TOC_DO_BANG_TAI hoặc dời camera/cảm biến thì phải đo lại.
-#define TUOI_NHAN_MIN_MS     1000
-#define TUOI_NHAN_MAX_MS     2500
+// Cửa sổ "tuổi nhãn" tính theo đồng hồ băng tải: số ms băng tải đã chạy từ lúc mã QR đi qua
+// vạch gửi trong ảnh camera tới lúc hộp chạm cảm biến. Hộp mang nhãn đó phải có tuổi trong [min, max]:
+//   tuổi < min -> nhãn của hộp ĐI SAU (hộp đang ở cảm biến không có mã) -> giữ nhãn, cho hộp trôi qua
+//   tuổi > max -> hộp mang nhãn đã bị lấy khỏi băng tải -> bỏ nhãn
+// 0 = tắt kiểm tra (chỉ dựa vào thứ tự hàng đợi). Hai số này do máy tính gửi xuống qua topic
+// .../cauhinh (đặt trong config.py), không cần nạp lại firmware khi hiệu chỉnh.
+volatile uint32_t tuoi_nhan_min_ms = 0;
+volatile uint32_t tuoi_nhan_max_ms = 0;
 #define KIEM_TRA_LAI_MS      500   // sau khi băng tải chạy lại, chờ rồi xem hộp kế tiếp
 
 int dem_A = 0, dem_B = 0, dem_C = 0;
@@ -146,13 +143,38 @@ void callback(char* topic, byte* payload, unsigned int length) {
   while (length > 0 && isspace(payload[length - 1])) length--;
   while (length > 0 && isspace(payload[0])) { payload++; length--; }
 
-  // Dạng mới "QR_A,412": tách phần ",x" (hoành độ tâm mã QR) ra trước
+  // Topic .../cauhinh: "min,max" (ms) - cửa sổ tuổi nhãn do máy tính gửi xuống
+  size_t dai_topic = strlen(topic);
+  if (dai_topic > 8 && strcmp(topic + dai_topic - 8, "/cauhinh") == 0) {
+    char so[24] = {0};
+    if (length > 0 && length < sizeof(so)) {
+      memcpy(so, payload, length);
+      char* phay = strchr(so, ',');
+      if (phay) {
+        tuoi_nhan_min_ms = (uint32_t)atol(so);
+        tuoi_nhan_max_ms = (uint32_t)atol(phay + 1);
+        ghiNhatKy("{\"sk\":\"CAU_HINH\",\"min\":%u,\"max\":%u}",
+                  (unsigned)tuoi_nhan_min_ms, (unsigned)tuoi_nhan_max_ms);
+      }
+    }
+    return;
+  }
+
+  // Dạng tin nhãn: "QR_A" | "QR_A,x" | "QR_A,x,tre"
+  //   x   : hoành độ tâm mã QR trong ảnh lúc gửi
+  //   tre : số ms đã trôi qua kể từ lúc tâm mã đi qua vạch gửi (âm = chưa tới vạch)
   int x_anh = -1;
+  long tre_ms = 0;
   for (unsigned int i = 0; i < length; i++) {
     if (payload[i] == ',') {
-      char so[8] = {0};
+      char so[20] = {0};
       unsigned int n = length - i - 1;
-      if (n > 0 && n < sizeof(so)) { memcpy(so, payload + i + 1, n); x_anh = atoi(so); }
+      if (n > 0 && n < sizeof(so)) {
+        memcpy(so, payload + i + 1, n);
+        x_anh = atoi(so);
+        char* phay = strchr(so, ',');
+        if (phay) tre_ms = constrain(atol(phay + 1), -2000L, 5000L);
+      }
       length = i;
       break;
     }
@@ -162,12 +184,13 @@ void callback(char* topic, byte* payload, unsigned int length) {
   bool co_tien_to = (length == 4 && memcmp(payload, "QR_", 3) == 0);
   if (length == 1 || co_tien_to) {
     char chu = (char)payload[length - 1];
-    if (chu == 'A' || chu == 'B' || chu == 'C') loai_hang_moi = chu;
+    // 'X' = camera thấy mã nhưng không đọc được (hộp lỗi): vẫn xếp hàng để giữ đúng thứ tự
+    if (chu == 'A' || chu == 'B' || chu == 'C' || chu == 'X') loai_hang_moi = chu;
   }
 
   if (loai_hang_moi != '\0') {
     Serial.print("=> AI Da day vao Hang Doi: "); Serial.println(loai_hang_moi);
-    NhanHang nhan = { loai_hang_moi, (int16_t)x_anh, dongHoBangTai() };
+    NhanHang nhan = { loai_hang_moi, (int16_t)x_anh, dongHoBangTai() - (uint32_t)tre_ms };
     xQueueSend(xQueueHangHoa, &nhan, 0);
     st_cam_bien = "ĐÃ LƯU HÀNG ĐỢI";
     can_cap_nhat_web = true;
@@ -199,6 +222,7 @@ void LuongXuLyMQTT(void *pvParameters) {
       so_lan_loi = 0;
       Serial.println("[MQTT] OK!");
       client.subscribe(topic_phan_loai);
+      client.subscribe("vku/levanluc/hethong_phanloai_2026/cauhinh");
       can_cap_nhat_web = true; 
     }
     client.loop(); 
@@ -223,21 +247,22 @@ void LuongLogicHeThong(void *pvParameters) {
       NhanHang nhan;
       bool co_nhan = false;
       const char* ly_do = "khong co nhan";
-      uint32_t tuoi = 0;
+      int32_t tuoi = 0;                                   // có thể hơi âm do nhãn được bù trễ
+      uint32_t tuoi_min = tuoi_nhan_min_ms, tuoi_max = tuoi_nhan_max_ms;
       TickType_t han_cho = xTaskGetTickCount() + pdMS_TO_TICKS(CHO_NHAN_MS);
       for (;;) {
         TickType_t bay_gio = xTaskGetTickCount();
         TickType_t con_lai = ((int32_t)(han_cho - bay_gio) > 0) ? (han_cho - bay_gio) : 0;
         if (xQueuePeek(xQueueHangHoa, &nhan, con_lai) != pdPASS) break;   // hàng đợi rỗng
 
-        tuoi = dongHoBangTai() - nhan.moc;
-        if (TUOI_NHAN_MAX_MS > 0 && tuoi > TUOI_NHAN_MAX_MS) {
+        tuoi = (int32_t)(dongHoBangTai() - nhan.moc);
+        if (tuoi_max > 0 && tuoi > (int32_t)tuoi_max) {
           // Nhãn quá cũ: hộp mang nhãn này không còn trên đường tới cảm biến -> bỏ, xét nhãn kế
           xQueueReceive(xQueueHangHoa, &nhan, 0);
-          ghiNhatKy("{\"sk\":\"BO_NHAN_CU\",\"loai\":\"%c\",\"tuoi\":%u,\"x\":%d}", nhan.loai, (unsigned)tuoi, (int)nhan.x);
+          ghiNhatKy("{\"sk\":\"BO_NHAN_CU\",\"loai\":\"%c\",\"tuoi\":%d,\"x\":%d}", nhan.loai, (int)tuoi, (int)nhan.x);
           continue;
         }
-        if (TUOI_NHAN_MIN_MS > 0 && tuoi < TUOI_NHAN_MIN_MS) {
+        if (tuoi_min > 0 && tuoi < (int32_t)tuoi_min) {
           // Nhãn quá mới: nó thuộc hộp đi SAU. Hộp đang ở cảm biến là hộp camera không đọc được.
           // Để nguyên nhãn trong hàng đợi cho hộp sau, cho hộp này trôi qua.
           ly_do = "nhan cua hop phia sau";
@@ -248,11 +273,17 @@ void LuongLogicHeThong(void *pvParameters) {
         break;
       }
 
+      if (co_nhan && nhan.loai == 'X') {
+        // Camera đã thấy mã trên hộp này nhưng không đọc được: hộp lỗi, cho trôi qua
+        co_nhan = false;
+        ly_do = "ma khong doc duoc";
+      }
+
       if (co_nhan) {
         char loai_hang_can_gap = nhan.loai;
         Serial.print("[LOGIC] VAT DEN! Goi canh tay gap loai: "); Serial.println(loai_hang_can_gap);
         dungBangTai(); st_bang_tai = "DỪNG"; can_cap_nhat_web = true;
-        ghiNhatKy("{\"sk\":\"GAP\",\"loai\":\"%c\",\"tuoi\":%u,\"x\":%d}", loai_hang_can_gap, (unsigned)tuoi, (int)nhan.x);
+        ghiNhatKy("{\"sk\":\"GAP\",\"loai\":\"%c\",\"tuoi\":%d,\"x\":%d}", loai_hang_can_gap, (int)tuoi, (int)nhan.x);
 
         if (loai_hang_can_gap == 'A') xEventGroupSetBits(xSuKienHeThong, BIT_HANG_A);
         else if (loai_hang_can_gap == 'B') xEventGroupSetBits(xSuKienHeThong, BIT_HANG_B);
@@ -261,7 +292,8 @@ void LuongLogicHeThong(void *pvParameters) {
         xTaskNotifyGive(TaskCanhTayHandle);
       } else {
         Serial.println("[LOGIC] Hang rỗng/Khong co QR -> CHO TROI VÀO THUNG RAC!");
-        ghiNhatKy("{\"sk\":\"TROI\",\"ly_do\":\"%s\",\"tuoi\":%u}", ly_do, (unsigned)tuoi);
+        ghiNhatKy("{\"sk\":\"TROI\",\"ly_do\":\"%s\",\"tuoi\":%d,\"cho\":%u}", ly_do, (int)tuoi,
+                  (unsigned)uxQueueMessagesWaiting(xQueueHangHoa));
 
         // Chờ chính hộp này rời khỏi cảm biến rồi mở khóa ngay, để bắt được hộp đi sát phía sau
         // (trước đây khóa cứng 1 giây nên hộp sau có thể lọt qua mà không được nhận).
