@@ -28,6 +28,15 @@ BO_GIAI_MA = "wechat"
 # Đo offline: chỉ cứu thêm 9/2.450 lần thử nên mặc định tắt.
 DU_PHONG_PYZBAR = False
 
+# Khử nhòe chuyển động khi WeChat không đọc được: hộp chạy ngang qua camera nên ảnh
+# bị nhòe theo phương ngang. Lọc Wiener với vệt nhòe ngang dài DO_DAI_NHOE_PX rồi
+# giải mã lại (pyzbar trước vì nhanh, sau đó WeChat). Chỉ áp dụng cho mã nằm trọn
+# trong khung hình. Đo offline 25/12/2026 trên 749 khung thật: vệt 17 px, K = 0,03
+# cho kết quả tốt nhất (15 và 19 px kém hơn). Đổi tốc độ băng tải thì phải đo lại.
+KHU_NHOE_CHUYEN_DONG = True
+DO_DAI_NHOE_PX = 17
+HE_SO_NHIEU_WIENER = 0.03
+
 # Thời gian chờ giữa các lần gửi lại CÙNG MỘT loại (giây) để tránh spam
 THOI_GIAN_CHO_GUI = 1.5
 

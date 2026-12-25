@@ -163,7 +163,7 @@ class LuongCamera:
                         if vung_qr_crop.shape[0] < 10 or vung_qr_crop.shape[1] < 10:
                             continue
 
-                        nhan_doc_duoc = giai_ma(vung_qr_crop)
+                        nhan_doc_duoc = giai_ma(vung_qr_crop, x1 > 2 and x2 < w_img - 3)
                         phat_hien.append(((x1 + x2) / 2, nhan_doc_duoc))
 
                         if nhan_doc_duoc != "":
