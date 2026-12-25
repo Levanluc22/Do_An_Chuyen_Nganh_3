@@ -54,10 +54,5 @@ void chayBangTai() {
   digitalWrite(IN1_PIN, LOW);
   digitalWrite(IN2_PIN, HIGH);
 
-  // Động cơ đứng yên cần lực lớn hơn lúc đang quay (ma sát nghỉ): cấp mạnh một nhịp ngắn
-  // để băng tải bắt đầu chuyển động, rồi hạ về tốc độ chạy. Đo thực tế 22/12/2026: chỉ cấp
-  // TOC_DO_BANG_TAI từ đầu thì băng tải không tự khởi động được.
-  ledcWrite(kenh_PWM, XUNG_KHOI_DONG);
-  vTaskDelay(pdMS_TO_TICKS(THOI_GIAN_TANG_TOC_MS));
   ledcWrite(kenh_PWM, TOC_DO_BANG_TAI);
 }

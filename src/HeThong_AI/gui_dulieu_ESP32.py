@@ -41,11 +41,3 @@ def gui_lenh_dieu_khien(loai_hang):
         print(f">>> ĐÃ GỬI LỆNH XUỐNG ESP32: {loai_hang}")
     except Exception as e:
         print(f"[LỖI SEND] Mạng chập chờn, không thể gửi dữ liệu MQTT: {e}")
-
-
-def gui_yeu_cau_tam_dung(so_ms):
-    """Nhờ ESP32 dừng băng tải một nhịp ngắn để camera chụp được mã QR đứng yên."""
-    try:
-        client.publish(MQTT_TOPIC + "/dieukhien", f"DUNG,{int(so_ms)}")
-    except Exception as e:
-        print(f"[LỖI SEND] Không gửi được yêu cầu tạm dừng: {e}")

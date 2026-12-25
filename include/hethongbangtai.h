@@ -12,10 +12,8 @@
 // băng tải đứng yên ở 90, 110, 130 và chạy được từ 150 trở lên -> chọn 170 để có dự trữ.
 #define TOC_DO_BANG_TAI 170
 
-// Nhịp "đá" lúc khởi động: cấp XUNG_KHOI_DONG trong THOI_GIAN_TANG_TOC_MS rồi hạ về
-// TOC_DO_BANG_TAI. chayBangTai() chặn tác vụ gọi nó trong đúng khoảng thời gian này.
-#define XUNG_KHOI_DONG 255
-#define THOI_GIAN_TANG_TOC_MS 200
+// Băng tải chỉ chạy đúng một tốc độ này, không có nhịp tăng tốc lúc khởi động hay lúc chạy lại
+// sau khi gắp (theo yêu cầu ngày 25/12/2026: chạy đều, không giật làm xô lệch hộp).
 
 void initHeThongBangTai();
 void chayBangTai();

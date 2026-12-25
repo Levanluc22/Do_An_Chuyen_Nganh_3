@@ -75,11 +75,7 @@ static EventGroupHandle_t xSuKienHeThong = NULL;
 #define BIT_HANG_B          (1 << 1)  
 #define BIT_HANG_C          (1 << 2)
 #define BIT_VAT_PHAT_HIEN   (1 << 3)  
-#define BIT_TAM_DUNG        (1 << 4)   // máy tính xin dừng băng tải một nhịp để đọc mã QR
 
-volatile uint16_t tam_dung_ms = 0;      // thời gian dừng được yêu cầu
-volatile bool tay_dang_gap = false;     // từ lúc dừng băng tải để gắp tới lúc cánh tay cho chạy lại
-#define TAM_DUNG_TOI_DA_MS  1500
 
 TaskHandle_t TaskCanhTayHandle = NULL;
 
@@ -149,18 +145,6 @@ void callback(char* topic, byte* payload, unsigned int length) {
   // Bỏ khoảng trắng hai đầu, không cấp phát bộ nhớ động
   while (length > 0 && isspace(payload[length - 1])) length--;
   while (length > 0 && isspace(payload[0])) { payload++; length--; }
-
-  // Topic .../dieukhien: "DUNG,ms" - dừng băng tải một nhịp để camera chụp mã QR đứng yên
-  size_t dai_tp = strlen(topic);
-  if (dai_tp > 10 && strcmp(topic + dai_tp - 10, "/dieukhien") == 0) {
-    if (length > 5 && length < 12 && memcmp(payload, "DUNG,", 5) == 0) {
-      char so[8] = {0};
-      memcpy(so, payload + 5, length - 5);
-      tam_dung_ms = (uint16_t)constrain(atoi(so), 0, TAM_DUNG_TOI_DA_MS);
-      if (tam_dung_ms > 0) xEventGroupSetBits(xSuKienHeThong, BIT_TAM_DUNG);
-    }
-    return;
-  }
 
   // Topic .../cauhinh: "min,max" (ms) - cửa sổ tuổi nhãn do máy tính gửi xuống
   size_t dai_topic = strlen(topic);
@@ -242,7 +226,6 @@ void LuongXuLyMQTT(void *pvParameters) {
       Serial.println("[MQTT] OK!");
       client.subscribe(topic_phan_loai);
       client.subscribe("vku/levanluc/hethong_phanloai_2026/cauhinh");
-      client.subscribe("vku/levanluc/hethong_phanloai_2026/dieukhien");
       can_cap_nhat_web = true; 
     }
     client.loop(); 
@@ -257,21 +240,7 @@ void LuongXuLyMQTT(void *pvParameters) {
 
 void LuongLogicHeThong(void *pvParameters) {
   for (;;) {
-    EventBits_t bits = xEventGroupWaitBits(xSuKienHeThong, BIT_VAT_PHAT_HIEN | BIT_TAM_DUNG,
-                                           pdFALSE, pdFALSE, portMAX_DELAY);
-
-    if (bits & BIT_TAM_DUNG) {
-      xEventGroupClearBits(xSuKienHeThong, BIT_TAM_DUNG);
-      // Chỉ dừng khi băng tải đang chạy bình thường; đang gắp thì băng tải vốn đã đứng yên.
-      if (!tay_dang_gap && !dang_nap_firmware) {
-        dungBangTai(); st_bang_tai = "TẠM DỪNG ĐỌC MÃ"; can_cap_nhat_web = true;
-        vTaskDelay(pdMS_TO_TICKS(tam_dung_ms));
-        st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
-        chayBangTai();
-      }
-      continue;   // nếu trong lúc đó có hộp chạm cảm biến thì vòng sau xử lý
-    }
-    xEventGroupClearBits(xSuKienHeThong, BIT_VAT_PHAT_HIEN);
+    EventBits_t bits = xEventGroupWaitBits(xSuKienHeThong, BIT_VAT_PHAT_HIEN, pdTRUE, pdTRUE, portMAX_DELAY);
 
     if (bits & BIT_VAT_PHAT_HIEN) {
       dang_gap_hang = true; // khóa cảm biến để tránh chớp tắt khi gắp hàng
@@ -316,7 +285,6 @@ void LuongLogicHeThong(void *pvParameters) {
       if (co_nhan) {
         char loai_hang_can_gap = nhan.loai;
         Serial.print("[LOGIC] VAT DEN! Goi canh tay gap loai: "); Serial.println(loai_hang_can_gap);
-        tay_dang_gap = true;
         dungBangTai(); st_bang_tai = "DỪNG"; can_cap_nhat_web = true;
         ghiNhatKy("{\"sk\":\"GAP\",\"loai\":\"%c\",\"tuoi\":%d,\"x\":%d}", loai_hang_can_gap, (int)tuoi, (int)nhan.x);
 
@@ -361,11 +329,10 @@ void LuongCanhTay6DOF(void *pvParameters) {
     xEventGroupClearBits(xSuKienHeThong, BIT_HANG_A | BIT_HANG_B | BIT_HANG_C | BIT_VAT_PHAT_HIEN);
 
     st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
-    chayBangTai();   // có nhịp khởi động, mất THOI_GIAN_TANG_TOC_MS
-    tay_dang_gap = false;
+    chayBangTai();
 
-    // Tổng cộng vẫn đợi 0.5s từ lúc băng tải chạy lại, để hộp vừa gắp ra khỏi tầm nhìn của E18
-    vTaskDelay(pdMS_TO_TICKS(KIEM_TRA_LAI_MS - THOI_GIAN_TANG_TOC_MS));
+    // Đợi 0.5s từ lúc băng tải chạy lại, để hộp vừa gắp ra khỏi tầm nhìn của E18
+    vTaskDelay(pdMS_TO_TICKS(KIEM_TRA_LAI_MS));
 
     // Nếu hộp tiếp theo đã chờ sẵn ở mép cảm biến
     if (digitalRead(CHAN_CAM_BIEN) == LOW) {
@@ -423,8 +390,7 @@ void loop() {
     if (!dang_nap_firmware) {
       st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
       chayBangTai();
-      Serial.printf("[BANG TAI] Da ra lenh chay: khoi dong %d/255 trong %d ms, sau do %d/255\n",
-                    XUNG_KHOI_DONG, THOI_GIAN_TANG_TOC_MS, TOC_DO_BANG_TAI);
+      Serial.printf("[BANG TAI] Da ra lenh chay deu o toc do %d/255\n", TOC_DO_BANG_TAI);
     }
   }
   vTaskDelay(pdMS_TO_TICKS(5));
