@@ -33,7 +33,7 @@ DU_PHONG_PYZBAR = False
 # giải mã lại (pyzbar trước vì nhanh, sau đó WeChat). Chỉ áp dụng cho mã nằm trọn
 # trong khung hình. Đo offline 25/12/2026 trên 749 khung thật: vệt 17 px, K = 0,03
 # cho kết quả tốt nhất (15 và 19 px kém hơn). Đổi tốc độ băng tải thì phải đo lại.
-KHU_NHOE_CHUYEN_DONG = True
+KHU_NHOE_CHUYEN_DONG = False
 DO_DAI_NHOE_PX = 17
 HE_SO_NHIEU_WIENER = 0.03
 

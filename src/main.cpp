@@ -29,7 +29,7 @@ PubSubClient client(espClient);
 #define CHONG_DOI_MS         200   // chống dội cảm biến E18
 #define CHO_NHAN_MS          500   // chờ nhãn từ PC khi hộp tới cảm biến
 #define CHO_HOP_DI_KHOI_MS   5000   // hộp không nhãn: chờ tối đa ngần này cho hộp rời cảm biến
-#define CAM_BIEN_TRONG_MS    30  // cảm biến phải trống liên tục ngần này mới coi là hộp đã đi khỏi
+#define CAM_BIEN_TRONG_MS    100   // cảm biến phải trống liên tục ngần này mới coi là hộp đã đi khỏi
 
 // Cửa sổ "tuổi nhãn" tính theo đồng hồ băng tải: số ms băng tải đã chạy từ lúc mã QR đi qua
 // vạch gửi trong ảnh camera tới lúc hộp chạm cảm biến. Hộp mang nhãn đó phải có tuổi trong [min, max]:
@@ -92,13 +92,12 @@ void guiDuLieuGiaoDien() {
 void IRAM_ATTR ngatCamBienE18() {
   unsigned long thoi_gian_hien_tai = millis();
   // Khóa cứng: Chỉ nhận tín hiệu khi đang rảnh rỗi và cách nhau 200ms chống chớp tắt
-  // Lúc đang khóa thì bỏ qua hẳn, KHÔNG tính vào chống dội: nếu tính, cạnh nhiễu của hộp
-  // đang trôi qua sẽ làm hộp đi sát phía sau (cách dưới 200 ms) bị bỏ lỡ.
-  if (dang_gap_hang) return;
   if (thoi_gian_hien_tai - thoi_gian_ngat_cuoi > CHONG_DOI_MS) {
-    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-    xEventGroupSetBitsFromISR(xSuKienHeThong, BIT_VAT_PHAT_HIEN, &xHigherPriorityTaskWoken);
-    if (xHigherPriorityTaskWoken) portYIELD_FROM_ISR();
+    if (!dang_gap_hang) {
+      BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+      xEventGroupSetBitsFromISR(xSuKienHeThong, BIT_VAT_PHAT_HIEN, &xHigherPriorityTaskWoken);
+      if (xHigherPriorityTaskWoken) portYIELD_FROM_ISR();
+    }
   }
   thoi_gian_ngat_cuoi = thoi_gian_hien_tai;
 }
@@ -309,14 +308,9 @@ void LuongLogicHeThong(void *pvParameters) {
           } else {
             moc_trong = 0;
           }
-          vTaskDelay(pdMS_TO_TICKS(5));
+          vTaskDelay(pdMS_TO_TICKS(10));
         }
         dang_gap_hang = false;
-        // Hộp sau đi sát tới mức đã che cảm biến trước khi kịp mở khóa (ngắt bị bỏ qua lúc đang khóa):
-        // tự kích hoạt để hộp đó vẫn được xét ngay, không bị lọt.
-        if (digitalRead(CHAN_CAM_BIEN) == LOW) {
-          xEventGroupSetBits(xSuKienHeThong, BIT_VAT_PHAT_HIEN);
-        }
       }
     }
   }
@@ -355,7 +349,7 @@ void setup() {
   Serial.println("\n[SYS] Khoi dong he thong...");
 
   xQueueHangHoa = xQueueCreate(10, sizeof(NhanHang));
-  xQueueNhatKy  = xQueueCreate(8, DAI_NHAT_KY);
+  xQueueNhatKy  = xQueueCreate(24, DAI_NHAT_KY);
   xSuKienHeThong = xEventGroupCreate();
   
   initHeThongBangTai(); initRobotArm6DOF();
@@ -377,6 +371,16 @@ void setup() {
 void loop() {
   ArduinoOTA.handle();               // nạp qua WiFi bằng PlatformIO (espota)
   xuLyCongCauHinh();                 // trang web 192.168.4.1 + tự kết nối WiFi
+
+  // CHẨN ĐOÁN (chỉ ghi nhật ký, không đổi hành vi): mọi lần cảm biến đổi trạng thái
+  // (v=0: có vật, v=1: trống), kèm đồng hồ băng tải và cờ khóa.
+  static int cb_truoc = HIGH;
+  int cb_nay = digitalRead(CHAN_CAM_BIEN);
+  if (cb_nay != cb_truoc) {
+    cb_truoc = cb_nay;
+    ghiNhatKy("{\"sk\":\"CB\",\"v\":%d,\"dh\":%u,\"ms\":%u,\"khoa\":%d}", cb_nay,
+              (unsigned)dongHoBangTai(), (unsigned)millis(), dang_gap_hang ? 1 : 0);
+  }
 
   // Mỗi lần vào (hoặc đổi) WiFi: trỏ MQTT về máy tính của mạng đó
   static bool truoc_do_da_vao = false;
