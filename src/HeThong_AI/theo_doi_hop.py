@@ -30,6 +30,8 @@ class Vet:
         self.t_cuoi = t           # lần cuối còn thấy
         self.phieu = {}           # nhãn -> số lần đọc được
         self.da_gui = None        # nhãn đã gửi (None = chưa gửi)
+        self.so_lan_thay = 1      # số khung hình đã thấy mã này
+        self.da_xin_dung = False  # đã xin băng tải tạm dừng để đọc mã này chưa
 
     def nhan_thang(self):
         if not self.phieu:
@@ -41,8 +43,8 @@ class Vet:
 
 
 class TheoDoiHop:
-    def __init__(self, x_vach, huong=-1, x_chot_them=40, ban_kinh=200, lui_toi_da=40,
-                 mat_sau_s=0.4, so_phieu_som=2, gui=None):
+    def __init__(self, x_vach, huong=-1, x_chot_them=80, ban_kinh=200, lui_toi_da=40,
+                 mat_sau_s=0.4, so_phieu_som=2, gui=None, xin_dung=None, vung_dung=(60, 280)):
         """
         x_vach       : hoành độ vạch gửi (pixel)
         huong        : -1 nếu hộp đi về phía x giảm (phải -> trái), +1 nếu ngược lại
@@ -63,6 +65,11 @@ class TheoDoiHop:
         self.mat_sau_s = mat_sau_s
         self.so_phieu_som = so_phieu_som
         self.gui = gui
+        # xin_dung(): được gọi khi một mã đã thấy vài khung hình mà chưa đọc được lần nào và đang
+        # nằm trước vạch gửi trong khoảng vung_dung (pixel) -> nhờ băng tải dừng một nhịp để có ảnh
+        # đứng yên, không nhòe. Mỗi mã chỉ xin một lần.
+        self.xin_dung = xin_dung
+        self.vung_dung = vung_dung
         self.ds_vet = []
         self.vua_gui = []         # (x, t) của các vệt đã gửi nhãn rồi mới khuất
         self.toc_do = None        # tốc độ băng tải ước lượng trong ảnh (pixel/giây)
@@ -123,11 +130,18 @@ class TheoDoiHop:
                     self.toc_do = sorted(self.mau_toc_do)[len(self.mau_toc_do) // 2]   # trung vị
             tot.x = x
             tot.t_cuoi = t
+            tot.so_lan_thay += 1
             if nhan:
                 tot.phieu[nhan] = tot.phieu.get(nhan, 0) + 1
 
         con_lai = []
         for vet in self.ds_vet:
+            if (self.xin_dung and vet.da_gui is None and not vet.da_xin_dung
+                    and vet.tong_phieu() == 0 and vet.so_lan_thay >= 2 and vet.t_cuoi == t
+                    and self.vung_dung[0] <= -self._qua_vach(vet.x) <= self.vung_dung[1]):
+                vet.da_xin_dung = True
+                self.xin_dung()
+
             # Vị trí dự đoán ở khung hình này: mã hụt một vài khung thì vẫn chốt đúng lúc qua vạch,
             # không phải chờ tới khi nó khuất hẳn.
             x_du_doan = vet.x + self.huong * (self.toc_do or 0) * (t - vet.t_cuoi)

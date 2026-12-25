@@ -60,3 +60,8 @@ CUA_SO_TUOI_NHAN_MS = (850, 1900)
 # và gom ảnh hộp lỗi. Tốn ổ đĩa khi chạy lâu: xong việc thì đặt False.
 LUU_ANH_CHAN_DOAN = True
 THU_MUC_ANH_CHAN_DOAN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "RAW", "chan_doan")
+
+# Khi camera thấy một mã QR mà vài khung hình liền vẫn chưa đọc được (ảnh nhòe do băng tải chạy),
+# nó nhờ ESP32 dừng băng tải ngần này ms để chụp ảnh đứng yên. 0 = tắt.
+# Đo 25/12/2026: không có bước này, 3/9 lượt hộp mã B trôi qua mà không đọc được khung nào.
+TAM_DUNG_DOC_MA_MS = 500

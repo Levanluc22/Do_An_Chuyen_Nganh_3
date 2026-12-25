@@ -4,7 +4,7 @@ import threading
 import time
 import os
 import config as ch
-from gui_dulieu_ESP32 import gui_lenh_dieu_khien
+from gui_dulieu_ESP32 import gui_lenh_dieu_khien, gui_yeu_cau_tam_dung
 from giai_ma_qr import giai_ma
 from theo_doi_hop import TheoDoiHop, NHAN_LOI
 
@@ -20,7 +20,8 @@ class LuongCamera:
 
         # Mỗi mã QR trong khung hình được theo dõi riêng; nhãn chỉ gửi khi mã đi qua vạch gửi.
         self.theo_doi = TheoDoiHop(
-            x_vach=ch.VACH_GUI_X, huong=ch.HUONG_BANG_TAI, gui=self.gui_nhan
+            x_vach=ch.VACH_GUI_X, huong=ch.HUONG_BANG_TAI, gui=self.gui_nhan,
+            xin_dung=self.xin_tam_dung if ch.TAM_DUNG_DOC_MA_MS > 0 else None,
         )
         self.nhan_gui_cuoi = "-"
         self.so_nhan_da_gui = 0
@@ -49,6 +50,10 @@ class LuongCamera:
         else:
             print(f"[AI+SCAN] >>> {nhan} qua vạch gửi (x={x}, trễ {tre_ms} ms) <<<")
         gui_lenh_dieu_khien(f"{nhan},{x},{tre_ms}")
+
+    def xin_tam_dung(self):
+        print(f"[AI+SCAN] Thấy mã nhưng chưa đọc được -> xin băng tải dừng {ch.TAM_DUNG_DOC_MA_MS} ms")
+        gui_yeu_cau_tam_dung(ch.TAM_DUNG_DOC_MA_MS)
 
     def luu_anh_chan_doan(self, khung_goc, khung_ve):
         """Lưu mọi khung hình có vật thể YOLO nhìn thấy (ảnh gốc + ảnh đã vẽ khung) để xem lại
