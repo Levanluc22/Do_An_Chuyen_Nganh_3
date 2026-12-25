@@ -126,7 +126,9 @@ void khoiTaoOTA() {
 }
 
 // Dừng mọi thứ trước khi ghi firmware mới hoặc khởi động lại
+volatile bool dang_nap_firmware = false;
 void dungAnToan() {
+  dang_nap_firmware = true;
   dang_gap_hang = true;                                  // chặn kích hoạt gắp mới
   detachInterrupt(digitalPinToInterrupt(CHAN_CAM_BIEN));
   dungBangTai(); st_bang_tai = "DỪNG";
@@ -382,7 +384,9 @@ void loop() {
   static bool da_khoi_dong_bang_tai = false;
   if (!da_khoi_dong_bang_tai && wifiDaVao()) {
     da_khoi_dong_bang_tai = true;
-    if (!dang_gap_hang) {
+    // Không xét dang_gap_hang ở đây: nếu lúc khởi động có vật chắn cảm biến thì cờ đó đang bật,
+    // và băng tải sẽ không bao giờ được ra lệnh chạy (lỗi gặp ngày 25/12/2026).
+    if (!dang_nap_firmware) {
       st_bang_tai = "ĐANG CHẠY"; can_cap_nhat_web = true;
       chayBangTai();
       Serial.printf("[BANG TAI] Da ra lenh chay: khoi dong %d/255 trong %d ms, sau do %d/255\n",

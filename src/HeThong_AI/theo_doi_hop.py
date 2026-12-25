@@ -41,7 +41,7 @@ class Vet:
 
 
 class TheoDoiHop:
-    def __init__(self, x_vach, huong=-1, x_chot_them=40, ban_kinh=150, lui_toi_da=40,
+    def __init__(self, x_vach, huong=-1, x_chot_them=40, ban_kinh=200, lui_toi_da=40,
                  mat_sau_s=0.4, so_phieu_som=2, gui=None):
         """
         x_vach       : hoành độ vạch gửi (pixel)
@@ -66,16 +66,22 @@ class TheoDoiHop:
         self.ds_vet = []
         self.vua_gui = []         # (x, t) của các vệt đã gửi nhãn rồi mới khuất
         self.toc_do = None        # tốc độ băng tải ước lượng trong ảnh (pixel/giây)
+        self.mau_toc_do = []
 
     # Quãng đường đã đi qua vạch (dương = đã qua vạch), tính theo chiều chuyển động
     def _qua_vach(self, x):
         return (x - self.x_vach) * self.huong
 
-    def _tien_toi_da(self, dt):
-        """Một mã có thể đã tiến xa nhất bao nhiêu pixel sau dt giây không thấy nó."""
-        if self.toc_do is None:
-            return max(self.ban_kinh, 800 * dt + 60)   # chưa đo được tốc độ: giả định rộng rãi
-        return self.toc_do * dt * 1.3 + 60
+    def _lech_du_doan(self, x, x_cu, dt):
+        """Phát hiện ở x có thể là mã lần trước thấy ở x_cu (cách đây dt giây) không?
+        Trả về độ lệch so với vị trí dự đoán (pixel), hoặc None nếu không thể là nó.
+        Băng tải có thể đang chạy (mã tiến khoảng tốc_độ*dt) hoặc đang dừng để gắp (mã đứng yên),
+        nên chấp nhận mọi quãng tiến từ 0 tới hơi quá mức dự đoán."""
+        tien = (x - x_cu) * self.huong               # dương = đi đúng chiều băng tải
+        v = self.toc_do if self.toc_do else 1000     # chưa đo được tốc độ: giả định rộng rãi
+        if tien < -self.lui_toi_da or tien > v * dt * 1.5 + 80:
+            return None
+        return abs(tien - (self.toc_do or 0) * dt)
 
     def _gui(self, vet, nhan, t):
         vet.da_gui = nhan
@@ -96,16 +102,14 @@ class TheoDoiHop:
             for vet in self.ds_vet:
                 if id(vet) in da_ghep:
                     continue
-                tien = (x - vet.x) * self.huong          # dương = đi đúng chiều băng tải
-                if -self.lui_toi_da <= tien <= self._tien_toi_da(t - vet.t_cuoi):
-                    kc = abs(tien)
-                    if kc_tot is None or kc < kc_tot:
-                        tot, kc_tot = vet, kc
+                kc = self._lech_du_doan(x, vet.x, t - vet.t_cuoi)
+                if kc is not None and (kc_tot is None or kc < kc_tot):
+                    tot, kc_tot = vet, kc
             if tot is None:
                 tot = Vet(x, t)
-                # Mã vừa gửi nhãn xong, khuất một lúc rồi hiện lại ở phía trước: vẫn là hộp cũ
+                # Mã vừa gửi nhãn xong, khuất một lúc rồi hiện lại đúng chỗ nó phải tới: vẫn là hộp cũ
                 for x_cu, t_cu in self.vua_gui:
-                    if -self.lui_toi_da <= (x - x_cu) * self.huong <= self._tien_toi_da(t - t_cu):
+                    if self._lech_du_doan(x, x_cu, t - t_cu) is not None:
                         tot.da_gui = "(da gui)"
                 self.ds_vet.append(tot)
             da_ghep.add(id(tot))
@@ -113,7 +117,8 @@ class TheoDoiHop:
             if dt > 0.02:
                 v = (x - tot.x) * self.huong / dt
                 if 100 <= v <= 3000:      # chỉ lấy lúc băng tải thật sự đang chạy
-                    self.toc_do = v if self.toc_do is None else 0.8 * self.toc_do + 0.2 * v
+                    self.mau_toc_do = (self.mau_toc_do + [v])[-7:]
+                    self.toc_do = sorted(self.mau_toc_do)[len(self.mau_toc_do) // 2]   # trung vị
             tot.x = x
             tot.t_cuoi = t
             if nhan:
@@ -144,5 +149,5 @@ class TheoDoiHop:
                 continue
             con_lai.append(vet)
         self.ds_vet = con_lai
-        self.vua_gui = [(x, tc) for x, tc in self.vua_gui if t - tc <= 1.5]
+        self.vua_gui = [(x, tc) for x, tc in self.vua_gui if t - tc <= 1.0]
         return self.ds_vet
