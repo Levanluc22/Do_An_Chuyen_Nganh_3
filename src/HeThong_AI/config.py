@@ -72,7 +72,10 @@ VACH_GUI_X = 240
 #   - hộp mã tốt được gắp: tuổi 989-1591 ms (17 lần; 16 lần trong khoảng 1149-1591)
 #   - hộp không mã đi ngay trước hộp mã tốt: nhãn của hộp sau lúc đó mới 40-697 ms (8 lần)
 # Đổi tốc độ băng tải hoặc dời camera/cảm biến thì phải đo lại.
-CUA_SO_TUOI_NHAN_MS = (850, 1900)
+# 25/12/2026 chiều: băng tải chạy chậm hơn buổi sáng, hộp mất 2,4-3,8 s mới tới cảm biến nên
+# ngưỡng trên 1900 làm mọi nhãn bị bỏ, cánh tay không gắp. Nới ngưỡng trên lên 6000 để việc gắp
+# không phụ thuộc tốc độ băng tải; ngưỡng dưới 850 giữ nguyên (hộp không nhãn đi ngay trước hộp tốt).
+CUA_SO_TUOI_NHAN_MS = (850, 6000)
 
 # Lưu lại mọi khung hình có vật thể YOLO nhìn thấy (ảnh gốc và ảnh đã vẽ khung) để chẩn đoán
 # và gom ảnh hộp lỗi. Tốn ổ đĩa khi chạy lâu: xong việc thì đặt False.
