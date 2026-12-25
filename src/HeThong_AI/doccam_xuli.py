@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 import threading
 import time
+import os
 import config as ch
 from gui_dulieu_ESP32 import gui_lenh_dieu_khien
 from giai_ma_qr import giai_ma
@@ -40,6 +41,15 @@ class LuongCamera:
         else:
             print(f"[AI+SCAN] >>> {nhan} qua vạch gửi (x={x}, trễ {tre_ms} ms) <<<")
         gui_lenh_dieu_khien(f"{nhan},{x},{tre_ms}")
+
+    def luu_anh_chan_doan(self, khung_goc, khung_ve):
+        """Lưu mọi khung hình có vật thể YOLO nhìn thấy (ảnh gốc + ảnh đã vẽ khung) để xem lại
+        vì sao một hộp không đọc được, và để gom ảnh hộp lỗi làm dữ liệu sau này."""
+        thu_muc = os.path.join(ch.THU_MUC_ANH_CHAN_DOAN, time.strftime("%Y%m%d"))
+        os.makedirs(thu_muc, exist_ok=True)
+        ten = time.strftime("%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
+        cv2.imwrite(os.path.join(thu_muc, ten + "_goc.jpg"), khung_goc)
+        cv2.imwrite(os.path.join(thu_muc, ten + "_ve.jpg"), khung_ve)
 
     def mo_camera(self):
         """Mở webcam băng tải; không được thì thử camera còn lại (chỉ số 0/1)."""
@@ -94,13 +104,21 @@ class LuongCamera:
             ket_qua_ai = self.ai.phat_hien_doi_tuong(khung_hinh)
             h_img, w_img = khung_hinh.shape[:2]
 
+            khung_goc = khung_hinh.copy() if ch.LUU_ANH_CHAN_DOAN else None
+            co_vat_the = False
             phat_hien = []   # (hoành độ tâm, nhãn đọc được hoặc "") của từng mã trong khung này
 
             for r in ket_qua_ai:
                 for box in r.boxes:
                     conf = float(box.conf[0])
+                    co_vat_the = True
+                    x1, y1, x2, y2 = map(int, box.xyxy[0])
+                    cv2.putText(khung_hinh, f"{conf:.2f}", (x1, y2 + 18),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 0, 0), 2)
+                    if conf < ch.NGUONG_GUI_DI:
+                        # YOLO thấy nhưng chưa đủ tin cậy: vẽ khung mảnh để dễ chẩn đoán
+                        cv2.rectangle(khung_hinh, (x1, y1), (x2, y2), (0, 165, 255), 1)
                     if conf >= ch.NGUONG_GUI_DI:
-                        x1, y1, x2, y2 = map(int, box.xyxy[0])
                         cv2.rectangle(khung_hinh, (x1, y1), (x2, y2), (255, 0, 0), 2)
 
                         pad = 20
@@ -150,6 +168,9 @@ class LuongCamera:
                 (255, 255, 0),
                 2,
             )
+
+            if ch.LUU_ANH_CHAN_DOAN and co_vat_the:
+                self.luu_anh_chan_doan(khung_goc, khung_hinh)
 
             self.khung_hinh_hien_tai = khung_hinh.copy()
             time.sleep(0.01)

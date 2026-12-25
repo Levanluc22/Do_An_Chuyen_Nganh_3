@@ -1,3 +1,4 @@
+import os
 # ==============================================================================
 # FILE CẤU HÌNH HỆ THỐNG PYTHON
 # ==============================================================================
@@ -50,3 +51,8 @@ VACH_GUI_X = 240
 # main.py gửi hai số này cho ESP32 mỗi lần khởi động. (0, 0) = tắt kiểm tra: ESP32 chỉ dựa vào
 # thứ tự hàng đợi. PHẢI ĐO trên băng tải thật rồi mới đặt (xem topic .../nhatky, trường "tuoi").
 CUA_SO_TUOI_NHAN_MS = (0, 0)
+
+# Lưu lại mọi khung hình có vật thể YOLO nhìn thấy (ảnh gốc và ảnh đã vẽ khung) để chẩn đoán
+# và gom ảnh hộp lỗi. Tốn ổ đĩa khi chạy lâu: xong việc thì đặt False.
+LUU_ANH_CHAN_DOAN = True
+THU_MUC_ANH_CHAN_DOAN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "RAW", "chan_doan")
