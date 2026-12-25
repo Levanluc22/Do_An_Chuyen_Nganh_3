@@ -50,7 +50,8 @@ VACH_GUI_X = 240
 # Cửa sổ "tuổi nhãn" (ms băng tải chạy từ lúc mã qua vạch gửi tới lúc hộp chạm cảm biến).
 # main.py gửi hai số này cho ESP32 mỗi lần khởi động. (0, 0) = tắt kiểm tra: ESP32 chỉ dựa vào
 # thứ tự hàng đợi. PHẢI ĐO trên băng tải thật rồi mới đặt (xem topic .../nhatky, trường "tuoi").
-CUA_SO_TUOI_NHAN_MS = (0, 0)
+# Đo 25/12/2026 (tốc độ 170, có đèn): 6 hộp mã tốt đi riêng lẻ có tuổi 1149-1591 ms.
+CUA_SO_TUOI_NHAN_MS = (950, 1900)
 
 # Lưu lại mọi khung hình có vật thể YOLO nhìn thấy (ảnh gốc và ảnh đã vẽ khung) để chẩn đoán
 # và gom ảnh hộp lỗi. Tốn ổ đĩa khi chạy lâu: xong việc thì đặt False.

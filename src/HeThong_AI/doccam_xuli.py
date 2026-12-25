@@ -25,7 +25,15 @@ class LuongCamera:
         self.nhan_gui_cuoi = "-"
         self.so_nhan_da_gui = 0
 
+        # Luồng riêng chỉ để đọc camera: luôn giữ khung hình MỚI NHẤT kèm thời điểm chụp.
+        # Nếu đọc camera ngay trong vòng xử lý (chậm hơn camera) thì nhận phải khung hình cũ nằm
+        # trong bộ đệm, trễ không đều vài trăm ms -> sai thời điểm mã đi qua vạch gửi.
+        self.khung_moi = None          # (đọc được?, khung hình, thời điểm chụp)
+        self.so_khung_moi = 0
+        self.khoa_khung = threading.Lock()
         self.dang_chay = True
+        threading.Thread(target=self.doc_camera_lien_tuc, daemon=True).start()
+
         self.luong = threading.Thread(target=self.cap_nhat_lien_tuc)
         self.luong.daemon = True
         self.luong.start()
@@ -79,10 +87,34 @@ class LuongCamera:
         mau = khung_hinh[::4, ::4, 1].astype(np.int16)
         return float(np.mean(np.abs(mau[:, 1:] - mau[:, :-1]))) > 50
 
+    def doc_camera_lien_tuc(self):
+        while self.dang_chay:
+            camera = self.camera
+            try:
+                thanh_cong, khung_hinh = camera.read()
+            except Exception:
+                thanh_cong, khung_hinh = False, None
+            with self.khoa_khung:
+                self.khung_moi = (thanh_cong, khung_hinh, time.time())
+                self.so_khung_moi += 1
+            if not thanh_cong:
+                time.sleep(0.05)
+
+    def lay_khung_moi(self, so_cu):
+        """Chờ tới khi có khung hình mới hơn khung số so_cu. Trả về (số, đọc được?, khung, thời điểm)."""
+        het_han = time.time() + 1.0
+        while self.dang_chay and time.time() < het_han:
+            with self.khoa_khung:
+                if self.so_khung_moi != so_cu and self.khung_moi is not None:
+                    return (self.so_khung_moi,) + self.khung_moi
+            time.sleep(0.002)
+        return so_cu, False, None, time.time()
+
     def cap_nhat_lien_tuc(self):
         so_khung_loi = 0
+        so_khung = 0
         while self.dang_chay:
-            thanh_cong, khung_hinh = self.camera.read()
+            so_khung, thanh_cong, khung_hinh, t_chup = self.lay_khung_moi(so_khung)
             if not thanh_cong or self.la_khung_hong(khung_hinh):
                 so_khung_loi += 1
                 if so_khung_loi >= 15:  # khoảng 1 giây liên tục không có ảnh dùng được
@@ -145,7 +177,7 @@ class LuongCamera:
                                 2,
                             )
 
-            ds_vet = self.theo_doi.cap_nhat(phat_hien, time.time())
+            ds_vet = self.theo_doi.cap_nhat(phat_hien, t_chup)
 
             # Vạch gửi và trạng thái từng mã đang theo dõi
             cv2.line(khung_hinh, (ch.VACH_GUI_X, 0), (ch.VACH_GUI_X, h_img), (0, 255, 255), 1)
@@ -173,7 +205,6 @@ class LuongCamera:
                 self.luu_anh_chan_doan(khung_goc, khung_hinh)
 
             self.khung_hinh_hien_tai = khung_hinh.copy()
-            time.sleep(0.01)
 
     def dung_lai(self):
         self.dang_chay = False

@@ -79,7 +79,9 @@ class TheoDoiHop:
         nên chấp nhận mọi quãng tiến từ 0 tới hơi quá mức dự đoán."""
         tien = (x - x_cu) * self.huong               # dương = đi đúng chiều băng tải
         v = self.toc_do if self.toc_do else 1000     # chưa đo được tốc độ: giả định rộng rãi
-        if tien < -self.lui_toi_da or tien > v * dt * 1.5 + 80:
+        # +150: đo thật 25/12/2026, giữa hai khung hình liên tiếp mã có lúc nhảy 160 px trong khi
+        # tốc độ ước lượng chỉ cho ~45 px (webcam rớt khung) -> giới hạn chặt làm tách vệt.
+        if tien < -self.lui_toi_da or tien > v * dt * 1.5 + 150:
             return None
         return abs(tien - (self.toc_do or 0) * dt)
 
