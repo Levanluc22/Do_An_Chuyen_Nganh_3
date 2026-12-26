@@ -30,21 +30,7 @@ NGUONG_PHAT_HIEN = 0.5
 # Ngưỡng tin cậy ĐỂ GỬI sang ESP32 (cần cao hơn để tránh gửi sai)
 NGUONG_GUI_DI = 0.85
 
-# Bộ giải mã QR trên vùng crop: "wechat" (OpenCV contrib) hoặc "pyzbar" (cách cũ)
-BO_GIAI_MA = "wechat"
-
-# Khi WeChat không đọc được thì thử thêm pyzbar (Otsu) trên cùng crop.
-# Đo offline: chỉ cứu thêm 9/2.450 lần thử nên mặc định tắt.
-DU_PHONG_PYZBAR = False
-
-# Khử nhòe chuyển động khi WeChat không đọc được: hộp chạy ngang qua camera nên ảnh
-# bị nhòe theo phương ngang. Lọc Wiener với vệt nhòe ngang dài DO_DAI_NHOE_PX rồi
-# giải mã lại (pyzbar trước vì nhanh, sau đó WeChat). Chỉ áp dụng cho mã nằm trọn
-# trong khung hình. Đo offline 25/12/2026 trên 749 khung thật: vệt 17 px, K = 0,03
-# cho kết quả tốt nhất (15 và 19 px kém hơn). Đổi tốc độ băng tải thì phải đo lại.
-KHU_NHOE_CHUYEN_DONG = False
-DO_DAI_NHOE_PX = 17
-HE_SO_NHIEU_WIENER = 0.03
+# Bộ giải mã QR: WeChat QR (OpenCV contrib), chạy trên vùng crop màu, không tiền xử lý.
 
 # Thời gian chờ giữa các lần gửi lại CÙNG MỘT loại (giây) để tránh spam
 THOI_GIAN_CHO_GUI = 1.5

@@ -2,7 +2,7 @@
 
 ## 1. Mục tiêu và lớp nhãn
 
-YOLO chỉ làm 2 việc: khoanh vùng QR (để pyzbar đọc) và phát hiện hộp lỗi. Nội dung QR do pyzbar đọc.
+YOLO chỉ làm 2 việc: khoanh vùng QR (để bộ giải mã WeChat QR đọc) và phát hiện hộp lỗi. Nội dung QR do bộ giải mã WeChat QR đọc.
 
 | ID | Tên | Khoanh cái gì |
 |---|---|---|

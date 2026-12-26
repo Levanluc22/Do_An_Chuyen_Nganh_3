@@ -12,14 +12,14 @@ Sinh viên: Lê Văn Lực (22IT166) · GVHD: TS. Dương Hữu Ái · Cập nh�
 
 ## 2. Hiện trạng (bản bảo vệ ĐACN3, commit `658e706`, nhánh `Luc22it166`)
 
-- PC Windows (Acer Nitro 5) chạy: YOLO (`best.pt`) + pyzbar + Flask (cổng 5000) + Mosquitto (1883, WebSocket 9001).
+- PC Windows (Acer Nitro 5) chạy: YOLO (`best.pt`) + bộ giải mã WeChat QR + Flask (cổng 5000) + Mosquitto (1883, WebSocket 9001).
 - ESP32: 3 task FreeRTOS (MQTT, Logic, Cánh tay), 1 cảm biến E18-D80NK (GPIO13, ngắt), L298N, PCA9685 + 4 servo (đế, vai, khuỷu, kẹp).
-- Luồng: camera → YOLO khoanh QR → pyzbar đọc → bỏ phiếu (≥2) → MQTT `QR_A|B|C` → ESP32 xếp hàng đợi FIFO → E18 kích hoạt → ghép lệnh → robot gắp → băng tải chạy lại.
+- Luồng: camera → YOLO khoanh QR → bộ giải mã WeChat QR đọc → bỏ phiếu (≥2) → MQTT `QR_A|B|C` → ESP32 xếp hàng đợi FIFO → E18 kích hoạt → ghép lệnh → robot gắp → băng tải chạy lại.
 
 Điểm yếu cần xử lý:
 1. Ghép camera với cảm biến chỉ theo thứ tự FIFO, không có ID, dễ lệch pha mà không phát hiện.
 2. Hàng không rõ loại chỉ là hệ quả của timeout 500 ms, chưa là một trạng thái có tên và không được đếm.
-3. YOLO đang học thuộc 3 mẫu QR (A/B/C), trong khi pyzbar mới đọc nội dung.
+3. YOLO đang học thuộc 3 mẫu QR (A/B/C), trong khi bộ giải mã mới đọc nội dung.
 4. Chưa có dữ liệu hàng lỗi, chưa có số đo thực nghiệm toàn hệ thống.
 5. Khi mất kết nối PC/broker, ESP32 không có trạng thái an toàn.
 
@@ -39,7 +39,7 @@ Với 1 cánh tay: cơ cấu tác động chỉ xử lý các nhánh cần quy�
 
 ## 4. Dữ liệu và mô hình
 
-- YOLO còn **2 lớp**: `0 = qr`, `1 = defect`. Nội dung QR (A/B) do pyzbar đọc, không do YOLO phân loại.
+- YOLO còn **2 lớp**: `0 = qr`, `1 = defect`. Nội dung QR (A/B) do bộ giải mã WeChat QR đọc, không do YOLO phân loại.
 - Dữ liệu cũ (350 ảnh): gộp A/B/C thành `qr` bằng script, loại 2 box lỗi, xóa chữ "Zoom/Saved" chồng trên ảnh, chia theo khối liên tiếp. Chúng cũng đóng vai trò ví dụ "hộp tốt".
 - Dữ liệu mới: hộp rách, móp, hộp tốt, hộp úp QR, băng tải trống; ảnh gốc không chồng chữ; chia tập theo **phiên chụp**.
 - Chi tiết: xem `docs/QUY_TRINH_CHUAN_BI_DU_LIEU.md`.

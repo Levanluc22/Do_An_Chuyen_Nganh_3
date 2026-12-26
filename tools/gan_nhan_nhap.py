@@ -2,7 +2,7 @@
 
 Cách làm:
   1. YOLO hiện tại (best.pt) cho vị trí hộp bao của mã trong từng khung hình.
-  2. Giải mã từng mã (WeChat; không được thì khử nhòe ngang rồi pyzbar/WeChat).
+  2. Giải mã từng mã bằng bộ giải mã WeChat QR (cùng bộ giải mã với hệ thống đang chạy).
   3. Gom các khung liên tiếp thành từng LƯỢT hộp. Lượt nào có ít nhất một khung giải mã được
      thì cả lượt mang lớp đó (QR_A/B/C). Lượt không khung nào giải mã được là ỨNG VIÊN mã hỏng,
      PHẢI được người duyệt bằng mắt (xem các tấm ảnh duyet_*.jpg) vì có thể là mã tốt bị nhòe.
@@ -25,7 +25,6 @@ from collections import Counter
 
 import cv2
 import numpy as np
-from pyzbar.pyzbar import decode as pz
 
 LOP_YOLO = "CAB"  # best.pt: 0 = QR_C, 1 = QR_A, 2 = QR_B
 
@@ -36,20 +35,6 @@ def nhan(s):
         if s.endswith(c):
             return c
     return ""
-
-
-def khu_nhoe_ngang(g, L=17, k=0.03):
-    g = g.astype(np.float32) / 255.0
-    h, w = g.shape
-    p = 32
-    g = cv2.copyMakeBorder(g, p, p, p, p, cv2.BORDER_REPLICATE)
-    H, W = g.shape
-    v = np.zeros((H, W), np.float32)
-    v[0, :L] = 1.0 / L
-    v = np.roll(v, -(L // 2), axis=1)
-    P = np.fft.rfft2(v)
-    o = np.fft.irfft2(np.fft.rfft2(g) * np.conj(P) / (np.abs(P) ** 2 + k), s=(H, W))[p:p + h, p:p + w]
-    return np.clip(o * 255, 0, 255).astype(np.uint8)
 
 
 def tg(ten):
@@ -72,14 +57,6 @@ def main():
                 return nhan(s)
         return ""
 
-    def pyzbar(x):
-        x = cv2.resize(x, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
-        _, b = cv2.threshold(x, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
-        for m in pz(b):
-            if nhan(m.data.decode("utf-8", "ignore")):
-                return nhan(m.data.decode("utf-8", "ignore"))
-        return ""
-
     # ---- 1 + 2: YOLO và giải mã (có lưu tạm để chạy lại không mất công) ----
     f_tam = os.path.join(a.ra, "tam_khung.json")
     tam = json.load(open(f_tam)) if os.path.exists(f_tam) else {}
@@ -99,9 +76,6 @@ def main():
                 if tron:
                     crop = anh[max(0, y1 - 20):min(hh, y2 + 20), max(0, x1 - 20):min(ww, x2 + 20)]
                     doc = wechat(crop)
-                    if not doc:
-                        d = khu_nhoe_ngang(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY))
-                        doc = pyzbar(d) or wechat(d)
                 hop.append([x1, y1, x2, y2, round(float(b.conf[0]), 3), int(b.cls[0]), int(tron), doc])
             tam[os.path.basename(f)] = hop
             if i % 100 == 0:

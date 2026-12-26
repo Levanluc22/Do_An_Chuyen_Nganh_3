@@ -53,7 +53,7 @@ while time.time() - bat_dau < so_giay:
     t0 = time.perf_counter()
     ok, khung = camera.read()
     if not ok:
-        cac_dong.append((round(time.time() - bat_dau, 2), 0, "", "", "", "", "", "", "", ""))
+        cac_dong.append((round(time.time() - bat_dau, 2), 0, "", "", "", "", "", "", ""))
         time.sleep(0.01)
         continue
     t1 = time.perf_counter()
@@ -63,9 +63,9 @@ while time.time() - bat_dau < so_giay:
     cao, rong = khung.shape[:2]
     hien_thi = khung.copy()
     conf_max = 0.0
-    lop_yolo = nhan_w = nhan_p = ""
+    lop_yolo = nhan_w = ""
     kich_thuoc = ""
-    t_w = t_p = 0.0
+    t_w = 0.0
     for box in ket_qua.boxes:
         conf = float(box.conf[0])
         x1, y1, x2, y2 = map(int, box.xyxy[0])
@@ -82,14 +82,11 @@ while time.time() - bat_dau < so_giay:
         if crop.shape[0] < 10 or crop.shape[1] < 10:
             continue
         ta = time.perf_counter()
-        n = gm.giai_ma_wechat(crop) if gm.ten_bo_giai_ma() == "wechat" else ""
+        n = gm.giai_ma_wechat(crop)
         tb = time.perf_counter()
         nhan_w = n or nhan_w
-        n = gm.giai_ma_pyzbar(crop)
         t_w += (tb - ta) * 1000
-        t_p += (time.perf_counter() - tb) * 1000
-        nhan_p = n or nhan_p
-        cv2.putText(hien_thi, f"{conf:.2f} W:{nhan_w or '-'} P:{nhan_p or '-'}", (x1, max(15, y1 - 6)),
+        cv2.putText(hien_thi, f"{conf:.2f} W:{nhan_w or '-'}", (x1, max(15, y1 - 6)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0) if nhan_w else (0, 0, 255), 2)
 
     con_lai = so_giay - (time.time() - bat_dau)
@@ -111,7 +108,7 @@ while time.time() - bat_dau < so_giay:
 
     cac_dong.append((
         round(time.time() - bat_dau, 2), 1, len(ket_qua.boxes), round(conf_max, 3), lop_yolo, kich_thuoc,
-        nhan_w, nhan_p, round((t2 - t1) * 1000, 1), round(t_w, 2),
+        nhan_w, round((t2 - t1) * 1000, 1), round(t_w, 2),
     ))
 
     if co_cua_so:
@@ -129,7 +126,7 @@ if co_cua_so:
 with open(os.path.join(thu_muc, "log_khung.csv"), "w", newline="", encoding="utf-8-sig") as f:
     ghi = csv.writer(f)
     ghi.writerow(["giay", "doc_duoc_khung", "so_box", "conf_max", "lop_yolo", "kich_thuoc_box",
-                  "nhan_wechat", "nhan_pyzbar", "ms_yolo", "ms_wechat"])
+                  "nhan_wechat", "ms_yolo", "ms_wechat"])
     ghi.writerows(cac_dong)
 
 tong = len(cac_dong)
@@ -142,14 +139,13 @@ print(f"Tổng vòng lặp: {tong} | khung đọc được: {len(doc)} | lỗi �
 print(f"Khung có box >= {ch.NGUONG_GUI_DI}: {len(co_box)} | chỉ có box dưới ngưỡng: {len(duoi)}")
 if co_box:
     w = sum(1 for d in co_box if d[6])
-    p = sum(1 for d in co_box if d[7])
     lech = sum(1 for d in co_box if d[6] and d[6] != d[4])
-    print(f"  WeChat đọc được: {w} ({w / len(co_box):.1%}) | pyzbar đọc được: {p} ({p / len(co_box):.1%})")
+    print(f"  WeChat đọc được: {w} ({w / len(co_box):.1%})")
     print(f"  Khung mà lớp YOLO khác nhãn QR đọc được: {lech}")
     for nhan in ("QR_A", "QR_B", "QR_C"):
         print(f"  {nhan}: YOLO {sum(1 for d in co_box if d[4] == nhan)} khung,"
               f" WeChat {sum(1 for d in co_box if d[6] == nhan)} khung")
 if doc:
-    ms = sorted(d[8] for d in doc)
+    ms = sorted(d[7] for d in doc)
     print(f"YOLO ms: trung vị {ms[len(ms) // 2]} | p95 {ms[int(len(ms) * 0.95)]}")
 print("Kết quả lưu ở:", os.path.abspath(thu_muc))
